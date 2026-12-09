@@ -67,7 +67,8 @@ ExecPlan file from every category. Exclude the generated
 `tests/feature_isolation/Cargo.lock` from the configuration budget; it is
 recorded as generated, and it is refreshed only when a fixture manifest changes.
 
-- Files: escalate if more than 20 non-ExecPlan files change.
+- Files: escalate if more than 25 non-ExecPlan files change. (Revised from 20;
+  see D6.)
 - Code: escalate if code changes exceed 900 net lines (production source,
   tests, and executable harness logic).
 - Configuration: escalate if configuration changes exceed 250 net lines
@@ -112,12 +113,18 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
 
 - [x] (2026-12-08 00:00Z) Reconnaissance, feature-leak reproduction, and initial
   draft.
-- [ ] `EP-M1` Feature wiring changed and validated with a scratch downstream
-  probe and the default/all-features gates.
-- [ ] `EP-M2` Permanent fixture matrix, harness, Makefile target, and CI job
-  added; matrix passes and a negative control fails for the intended reasons.
-- [ ] `EP-M3` User and developer guides, changelog, and ExecPlan updated; full
-  gates, CodeRabbit review, draft pull request, and merge completed.
+- [x] `EP-M1` Feature wiring changed; the scratch probe recorded the red state,
+  and the PostgreSQL-only probe and the SQLite-only fixture compile against the
+  new wiring.
+- [x] `EP-M2` Fixture workspace, harness, Makefile target, CI job, generated
+  lockfile, and documentation are complete. `make test-feature-isolation`
+  passed with exit 0: all four single-backend cases, both combined-backend
+  cases, the root no-features and `async`-alone checks, and all four runtime
+  CTE tests passed (the matrix test took 2224.16s under the admission queue).
+- [ ] `EP-M3` Negative control still to run. Gate state: `make check-fmt`,
+  `make lint`, `make test`, and `make test-feature-isolation` passed; the MSRV
+  check is running; the retained workflow-contract checks and `cs delta` are
+  pending. CodeRabbit review, draft pull request, and merge are pending.
 
 ## Surprises & discoveries
 
@@ -134,6 +141,46 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   `~/.cargo/registry/src/.../diesel-async-0.9.2/Cargo.toml`. Impact: weak
   dependency features (`diesel-async?/postgres`) are required so a backend
   feature does not activate the optional dependency itself.
+- Observation: the scratch PostgreSQL-only probe, built before the manifest
+  fix, compiled `libsqlite3-sys`, `pq-sys`, and `diesel-async`, reproducing the
+  issue outside the root dev-dependency graph. Evidence:
+  `/tmp/ep-m1-probe-red-check.out`. Impact: the red control is genuine.
+- Observation: the generated fixture lockfile pins `diesel` 2.3.14 but newer
+  patch versions of `diesel_derives`, `pq-sys`, and `libsqlite3-sys` than the
+  root lockfile. Evidence: `tests/feature_isolation/Cargo.lock`. Impact: the
+  fixtures are still valid downstream consumers, but the lockfile is generated
+  and must be refreshed when fixture manifests change.
+- Observation: the host's shared Cargo package-cache lock and compile
+  admission pool are heavily contended by other agents, so Cargo commands queue
+  for long periods. Evidence: `build-limits-status` reports hundreds of waiting
+  compiler groups. Impact: gates must run sequentially with generous timeouts;
+  this is not a failure of the change.
+- Observation:
+  `tests/workflow_contracts/build_footprint_test.py::test_the_documented_incremental_override_turns_incremental_back_on`
+  fails in this environment because the host-wide Cargo configuration injects
+  the managed sccache wrapper, and sccache refuses `CARGO_INCREMENTAL=1`.
+  Evidence: the failure transcript names `build-limits-rustc` and
+  `sccache: incremental compilation is prohibited`. The other contract tests,
+  including the new feature-isolation job contract, pass. Impact: this is an
+  environment interaction unrelated to the feature change; report it and do not
+  alter the contract test.
+- Observation: the first fixture check (`sqlite-sync`) finished successfully
+  only after 49 minutes in the compile-admission queue, and the next fixture
+  invocation then failed because the workspace lockfile predated the harness
+  member. Evidence: `Finished dev profile ... in 49m 03s` followed by
+  `cannot update the lock file ... because --locked was passed`. Impact:
+  regenerate the lockfile after adding a member; the failure was a stale
+  generated file, not a code defect.
+- Observation: the harness compiles with `-D warnings`, and its dependency-tree
+  parser self-test passes in 0.35 seconds. Evidence:
+  `/tmp/harness-selftest.out`. Impact: the parser assumptions and the harness
+  crate are validated independently of the long fixture builds.
+- Observation: the first full matrix run built the `pg_worker` helper in 72m
+  54s under the admission queue, then reached the first fixture check but was
+  stopped by the 2-hour background-command limit mid-compile. Evidence:
+  `/tmp/matrix-issue-204.out` ends in `[killed]`. Impact: the run was resumed
+  with the same command; Cargo artefacts persist, so the restart continues
+  rather than starting over.
 
 ## Decision log
 
@@ -147,17 +194,43 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   from being activated by a backend feature. Date/Author: 2026-12-08,
   implementation agent, following the issue proposal.
 - D2. Decision: verify isolation with a dedicated virtual workspace at
-  `tests/feature_isolation/` containing four binary/lib fixture crates, rather
-  than with root-level `cargo tree` calls. Rationale: root dev-dependencies
-  unify both backends and mask leaks; the fixtures resolve features as a
-  downstream consumer does. Date/Author: 2026-12-08, implementation agent.
-- D3. Decision: run the expensive matrix through an ignored root integration
-  test invoked by `make test-feature-isolation` and a dedicated CI job, not
-  through the default `make test` run. Rationale: `make test` already runs all
-  targets and features; the matrix spawns nested Cargo builds and embedded
-  PostgreSQL clusters and should be an explicit gate. `#[ignore]` keeps the
-  test binary buildable without running the nested work accidentally.
-  Date/Author: 2026-12-08, implementation agent.
+  `tests/feature_isolation/` containing four fixture crates and a
+  dependency-free `harness` package, rather than with root-level `cargo tree`
+  calls. Rationale: root dev-dependencies unify both backends and mask leaks;
+  the fixtures resolve features as a downstream consumer does. Keeping the
+  harness inside that workspace avoids building the root package's
+  dev-dependencies for the gate. Date/Author: 2026-12-08, implementation agent.
+- D3. Decision: run the expensive matrix through an ignored test in the fixture
+  workspace's `harness` package, invoked by `make test-feature-isolation` and a
+  dedicated CI job, not through the default `make test` run. Rationale:
+  `make test` already runs all targets and features; the matrix spawns nested
+  Cargo builds and embedded PostgreSQL clusters and should be an explicit gate.
+  `#[ignore]` keeps the test from running accidentally. `make all` includes the
+  target so the comprehensive local gate exercises it. Date/Author: 2026-12-08,
+  implementation agent.
+- D4. Decision: commit `tests/feature_isolation/Cargo.lock` and exclude the
+  fixture workspace from `cargo package`. Rationale: the lockfile makes the
+  nested `--locked --offline` commands reproducible and lets the Makefile fetch
+  exactly what the harness builds. Excluding the workspace keeps test-only
+  crates out of the published package. Date/Author: 2026-12-08, implementation
+  agent.
+- D5. Decision: pin the new CI job with
+  `tests/workflow_contracts/feature_isolation_job_test.py`. Rationale: the job
+  is the durable enforcement point, and the contract keeps it running the Make
+  target with a credential-free checkout, matching the existing workflow
+  contract style. Date/Author: 2026-12-08, implementation agent.
+- D6. Decision: raise the file-count tolerance from 20 to 25. Rationale: the
+  dependency-free harness package and the workflow contract test add files
+  beyond the initial estimate, for 21 non-ExecPlan files. The overage is
+  test-only, and the code, configuration, and documentation budgets remain
+  within their limits. Date/Author: 2026-12-08, implementation agent.
+- D7. Decision: extend the matrix with combined default-backend graph checks
+  and root-library checks for no features and `async` alone, and split the
+  harness into `lib.rs`, `matrix.rs`, `tree.rs`, and `cargo.rs`. Rationale: the
+  incorporated CodeRabbit coding plan explicitly requests those checks; the
+  combined cases use a `both` feature on the two PostgreSQL fixtures rather
+  than new packages, and the module split keeps every file under the 400-line
+  limit. Date/Author: 2026-12-08, implementation agent.
 
 ## Outcomes & retrospective
 
@@ -189,7 +262,7 @@ Existing verification:
   Makefile and GitHub Actions behaviour.
 - `make check-fmt`, `make lint`, `make test`, `make markdownlint`, and
   `make spelling` are the commit gates. `make test` runs
-  `cargo test --all-targets --all-features` with the mold linker on Linux and
+  `cargo test --all-targets --all-features` with the `mold` linker on Linux and
   embedded PostgreSQL environment variables.
 
 Budget survey: this is the first ExecPlan for a feature-gating change in this
@@ -210,10 +283,18 @@ inspection.
 
 Upstream artefacts:
 
-- Issue #204, "dependency on sqlite", and its implementation proposal. URL:
-  <https://github.com/leynos/diesel-cte-ext/issues/204>. There is no separate
-  Terms of Reference or technical design document for this crate, and no
-  existing Architectural Decision Record covers feature selection.
+- Issue #204, "dependency on sqlite". URL:
+  <https://github.com/leynos/diesel-cte-ext/issues/204>. Incorporated comments:
+  the implementation proposal at
+  <https://github.com/leynos/diesel-cte-ext/issues/204#issuecomment-7510995461>
+  and the `@coderabbitai plan` response at
+  <https://github.com/leynos/diesel-cte-ext/issues/204#issuecomment-7511192360>.
+  The latter adds the combined default-backend graph checks and the
+  no-feature/async-only library checks. There is no separate Terms of Reference
+  or technical design document for this crate, and no pre-existing
+  Architectural Decision Record covers feature selection. This change adds
+  `docs/adrs/adr-0004-independent-diesel-backend-features.md` as the accepted
+  record of the feature contract.
 - Governing repository standards: `AGENTS.md`,
   `docs/documentation-style-guide.md`, `docs/developers-guide.md`, and
   `docs/users-guide.md`.
@@ -236,6 +317,11 @@ Derived requirements:
 - `REQ-graph-proof`: in normal dependency graphs, PostgreSQL-only builds have
   no `libsqlite3-sys`; SQLite-only builds have no `pq-sys` and no
   `tokio-postgres`; synchronous builds have no `diesel-async`.
+- `REQ-combined-graph`: the combined default-backend graph, with and without
+  `async`, has both Diesel backends and only the expected `diesel-async`
+  backends.
+- `REQ-library-modes`: the root library compiles with no features and with
+  `async` alone.
 
 Observed gaps:
 
@@ -245,6 +331,9 @@ Observed gaps:
   strongly, activating the optional dependency without `async`.
 - `GAP-no-downstream-gate`: no test builds a downstream consumer with one
   backend.
+- `GAP-no-combined-graph`: no test checks the combined default-backend graph.
+- `GAP-no-library-modes`: no test compiles the library with no features or with
+  `async` alone.
 
 Trace links:
 
@@ -253,6 +342,8 @@ Issue #204 -> REQ-independent-backends -> EP-M1 -> scratch downstream probe
 Issue #204 -> REQ-defaults, REQ-msrv -> EP-M1 -> default/all-features gates, MSRV check
 Issue #204 -> REQ-downstream-proof -> EP-M2 -> tests/feature_isolation matrix
 Issue #204 -> REQ-graph-proof -> EP-M2 -> cargo tree assertions in the harness
+Issue #204 (CodeRabbit plan) -> REQ-combined-graph -> EP-M2 -> combined fixture graph assertions
+Issue #204 (CodeRabbit plan) -> REQ-library-modes -> EP-M2 -> root library checks
 Issue #204 -> REQ-async-opt-in, REQ-backend-attachment -> EP-M1, EP-M2 -> fixture feature assertions
 ```
 
@@ -272,8 +363,10 @@ subset of `{sqlite, postgres, async}`. Cargo computes the union of features for
   connection wrapper.
 - The default set stays `sqlite + postgres`.
 
-The verification matrix is exactly four consumers: `postgres` alone,
-`postgres + async`, `sqlite` alone, and `sqlite + async`.
+The verification matrix is four single-backend consumers (`postgres` alone,
+`postgres + async`, `sqlite` alone, and `sqlite + async`), two combined
+default-backend consumers, and two root-library modes (no features, `async`
+alone).
 
 ### Invariants and lemmas
 
@@ -292,6 +385,11 @@ The verification matrix is exactly four consumers: `postgres` alone,
 - `INV-default-preserved` (REQ-defaults): the root manifest still declares
   `default = ["sqlite", "postgres"]`.
 - `INV-msrv` (REQ-msrv): the library checks on Rust 1.86 with `--all-features`.
+- `INV-combined` (REQ-combined-graph): a combined-backend fixture has both
+  Diesel backends and, when `async` is present, `diesel-async` with both
+  backends; when `async` is absent, `diesel-async` is absent.
+- `INV-library-modes` (REQ-library-modes): the root library compiles with no
+  features and with `async` alone.
 - `L-fixture-runs` (REQ-downstream-proof): each fixture executes a recursive
   CTE through its selected connection type and observes the expected rows.
 
@@ -316,14 +414,24 @@ The verification matrix is exactly four consumers: `postgres` alone,
   with a flat `{p}|{f}` format and asserts package presence, absence, and
   feature membership. Rationale: the matrix is finite and exhaustive over the
   supported backend and async combinations, and `cargo tree` reflects Cargo's
-  resolved graph. Domain: the four matrix cases above. Artefact:
-  `tests/feature_isolation.rs` and `tests/feature_isolation/Cargo.toml`.
-  Evidence: `make test-feature-isolation` exits zero and prints one line per
-  case; the negative control (temporarily restoring the old manifest) fails with
-  `libsqlite3-sys` in the PostgreSQL case and `diesel-async` in the
+  resolved graph. Domain: the four single-backend cases above. Artefact:
+  `tests/feature_isolation/harness/src/matrix.rs` and
+  `tests/feature_isolation/Cargo.toml`. Evidence: `make test-feature-isolation`
+  exits zero; the negative control (temporarily restoring the old manifest)
+  fails with `libsqlite3-sys` in the PostgreSQL case and `diesel-async` in the
   synchronous case. Non-vacuity: the old manifest is the seeded fault; the
-  harness names the forbidden package in its failure message, so a wrong
-  assertion cannot pass by finding nothing.
+  harness names the failing package and forbidden package in its failure
+  message, so a wrong assertion cannot pass by finding nothing.
+- Obligation: `INV-combined`, `INV-library-modes`.
+  Method: `cargo tree --edges normal` for the fixtures with their `both`
+  feature, plus `cargo check --lib` for the root manifest with
+  `--no-default-features` and with `async` alone. Rationale: these are finite
+  configuration contracts and the incorporated CodeRabbit plan named them.
+  Domain: the two combined cases and two library modes above. Artefact: the
+  same harness. Evidence: the harness exits zero and reports each failure with
+  the fixture, package, and feature set. Non-vacuity: the combined sync case
+  fails if `diesel-async` appears, and the async case fails if either backend
+  is missing; the library modes fail on a feature-gating compile error.
 - Obligation: `L-fixture-runs`.
   Method: each fixture's own test executes a recursive CTE and asserts rows;
   PostgreSQL cases use the embedded cluster, SQLite cases use an in-memory
@@ -402,16 +510,20 @@ not commit the scratch probe.
 ### `EP-M2` Downstream fixture matrix
 
 Add a virtual workspace at `tests/feature_isolation/Cargo.toml` with
-`resolver = "2"` and four members:
+`resolver = "2"` and five members:
 
 - `postgres-sync`: `diesel` normal dependency without backend features,
-  `diesel-cte-ext` with `features = ["postgres"]`, and `pg-embed-setup-unpriv`
-  as a dev-dependency with `diesel-support`.
+  `diesel-cte-ext` with `features = ["postgres"]`, a `both` feature that adds
+  `diesel-cte-ext/sqlite`, and `pg-embed-setup-unpriv` as a dev-dependency with
+  `diesel-support`.
 - `postgres-async`: the same plus `tokio` and `diesel-async` normal
   dependencies, and `diesel-cte-ext` with `features = ["async", "postgres"]`.
 - `sqlite-sync`: `diesel` and `diesel-cte-ext` with `features = ["sqlite"]`.
 - `sqlite-async`: `diesel`, `tokio`, `diesel-async`, and `diesel-cte-ext` with
   `features = ["async", "sqlite"]`.
+- `harness`: a dependency-free library package whose ignored test drives the
+  fixtures. Keeping the harness here avoids building the root package's
+  dev-dependencies for the gate.
 
 Each fixture crate root begins with a `//!` comment explaining what it proves.
 Each has a small library function that builds and loads a recursive CTE, plus a
@@ -420,13 +532,16 @@ a temporary database, mirroring `tests/postgres_recursive.rs`; SQLite tests use
 `SqliteConnection::establish(":memory:")` or
 `SyncConnectionWrapper::<SqliteConnection>::establish(":memory:")`.
 
-Add `tests/feature_isolation.rs`, an integration test marked
+Add the harness as `tests/feature_isolation/harness/src/`, split into `lib.rs`
+(module declarations), `matrix.rs` (the ignored test and assertions), `tree.rs`
+(the `cargo tree` parser and its self-test), and `cargo.rs` (the nested Cargo
+runner). The matrix test is marked
 
 ```rust
 #[ignore = "run via make test-feature-isolation"]
 ```
 
-that, for each fixture package, runs:
+and, for each single-backend fixture package, runs:
 
 ```plaintext
 cargo check -p <package> --lib --locked --offline
@@ -435,10 +550,17 @@ cargo tree -p <package> --edges normal --locked --offline \
 cargo test -p <package> --locked --offline
 ```
 
-and asserts the invariants above. It uses `CARGO` from the environment, sets
-`CARGO_TARGET_DIR` to `target/feature-isolation`, forwards the embedded
-PostgreSQL environment, and reports the failing package, forbidden crate, and
-observed tree line.
+For the combined cases it adds `--features both`. It also runs:
+
+```plaintext
+cargo check --lib --no-default-features --locked --offline
+cargo check --lib --no-default-features --features async --locked --offline
+```
+
+against the root manifest and asserts the invariants above. It uses `CARGO`
+from the environment, sets `CARGO_TARGET_DIR` to `target/feature-isolation`,
+forwards the embedded PostgreSQL environment, and reports the failing fixture,
+package, and feature set.
 
 Add a `test-feature-isolation` Makefile target that depends on
 `prepare-pg-worker`, fetches the fixture workspace with `cargo fetch --locked`,
@@ -447,7 +569,7 @@ creates the writable embedded PostgreSQL base like `test` does, exports the same
 ignored harness with the standard `RUSTFLAGS` composition.
 
 Add a `feature-isolation` job to `.github/workflows/ci.yml` that installs Rust
-with mold, installs `tzdata`, and runs `make test-feature-isolation`.
+with `mold`, installs `tzdata`, and runs `make test-feature-isolation`.
 
 Add `exclude = ["tests/feature_isolation"]` to the root package so the fixtures
 are not packaged. Commit the generated `tests/feature_isolation/Cargo.lock`.

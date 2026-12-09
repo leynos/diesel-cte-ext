@@ -1,0 +1,20 @@
+[package]
+name = "postgres-sync"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# Exercise the combined default backend set without enabling async.
+both = ["diesel-cte-ext/sqlite"]
+
+[dependencies]
+# No backend feature here: the connection type must become available through
+# `diesel-cte-ext`'s `postgres` feature alone.
+diesel = { version = "2", default-features = false }
+diesel-cte-ext = { path = "../../..", default-features = false, features = [
+    "postgres",
+] }
+
+[dev-dependencies]
+pg-embed-setup-unpriv = { version = "0.6.3", features = ["diesel-support"] }

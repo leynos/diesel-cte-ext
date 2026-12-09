@@ -263,6 +263,52 @@ macro rejects the table definition before this crate reaches its `ColumnNames`
 boundary. Keep that feature in `[dev-dependencies]` only, so production feature
 selection remains unchanged.
 
+## Feature isolation gate
+
+The `postgres` and `sqlite` features must stay independently selectable, and
+`diesel-async` must appear only when `async` is selected. The root package
+cannot prove this: its `[dev-dependencies]` enable both backends and the async
+stack, so `cargo tree --edges normal` on the root package still unifies the
+dev-dependency features. The gate therefore builds downstream consumers.
+
+`tests/feature_isolation/` is a virtual workspace with its own `Cargo.lock` and
+five members: the four fixtures `postgres-sync`, `postgres-async`,
+`sqlite-sync`, and `sqlite-async`, plus the dependency-free `harness` package
+that drives them. Each fixture declares `diesel` (and, for async cases,
+`diesel-async`) without backend features, so the connection type must come from
+`diesel-cte-ext`'s feature wiring. The PostgreSQL fixtures use
+`pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
+cluster; the SQLite fixtures use an in-memory database. The workspace is
+excluded from `cargo package`, and its lockfile mirrors the repository's locked
+dependency versions; refresh it when a fixture manifest changes or the root
+package version changes.
+
+Run the gate with:
+
+```bash
+make test-feature-isolation
+```
+
+The target builds the locked `pg_worker` helper, fetches the fixture workspace,
+and runs the ignored test in `tests/feature_isolation/harness/src/matrix.rs`.
+For each single-backend fixture the harness runs `cargo check --lib`
+(compile-time isolation), `cargo tree --edges normal` (the normal dependency
+graph), and `cargo test --lib` (a recursive CTE through the selected connection
+type). It also checks the combined default-backend graph by enabling the
+fixtures' `both` feature, and compiles the root library with no features and
+with `async` alone. Cargo commands run offline against
+`target/feature-isolation` after the fetch, and the standard `RUSTFLAGS`
+composition applies. The `feature-isolation` job in `.github/workflows/ci.yml`
+runs the same target.
+
+The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
+`pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in
+synchronous graphs. To verify the gate itself, temporarily restore the old
+`diesel-async` feature list and strong backend references; the PostgreSQL case
+must report `libsqlite3-sys` and the synchronous cases must report
+`diesel-async`. The feature contract and rejected alternatives are recorded in
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
+
 ## PostgreSQL test support
 
 This crate uses `pg-embed-setup-unpriv` for PostgreSQL-backed integration tests

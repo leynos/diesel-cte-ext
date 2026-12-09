@@ -1,0 +1,20 @@
+# Downstream fixtures proving that Diesel backends and async support are
+# independently selectable. The virtual workspace keeps the fixtures out of the
+# root package's dependency graph, so their features resolve exactly as a
+# consumer's would. Run them through `make test-feature-isolation`.
+
+[workspace]
+resolver = "2"
+members = [
+    "harness",
+    "postgres-sync",
+    "postgres-async",
+    "sqlite-sync",
+    "sqlite-async",
+]
+
+# Keep the fixtures on the repository's development build footprint (Concordat
+# rule `rust-dev-build-footprint`, DF-001 and DF-002).
+[profile.dev]
+incremental = false
+debug = 0

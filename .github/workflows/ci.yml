@@ -36,6 +36,33 @@ jobs:
           fi
           rustup toolchain install "${msrv}" --profile minimal --no-self-update
           cargo "+${msrv}" check --lib --locked --all-features
+  # The downstream fixtures prove that selecting one backend does not pull in
+  # the other, and that `diesel-async` appears only when `async` is selected.
+  # They are a separate workspace with their own lockfile, so this job exists
+  # rather than folding them into `make test`.
+  feature-isolation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          install-mold: 'true'
+      - name: Install tzdata for embedded PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tzdata
+      - name: Test feature isolation
+        env:
+          RUSTFLAGS: -D warnings
+          TZDIR: /usr/share/zoneinfo
+        run: make test-feature-isolation
   build-test:
     runs-on: ubuntu-latest
     permissions:

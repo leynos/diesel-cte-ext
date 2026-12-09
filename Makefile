@@ -1,6 +1,7 @@
-.PHONY: help all clean test build release lint typecheck fmt check-fmt markdownlint \
-	nixie fetch-locked prepare-pg-worker prepare-nested-builds spelling \
-	test-prepare-pg-worker test-workflow-contracts interrogate
+.PHONY: help all clean test test-feature-isolation build release lint typecheck \
+	fmt check-fmt markdownlint nixie fetch-locked prepare-pg-worker \
+	prepare-nested-builds spelling test-prepare-pg-worker \
+	test-workflow-contracts interrogate
 
 
 TARGET ?= libdiesel-cte-ext.rlib
@@ -68,6 +69,7 @@ endif
 PG_EMBED_BASE ?= $(CURDIR)/target/pg-embed-runs/$(PG_EMBED_RUN_ID)
 PG_RUNTIME_DIR ?= $(PG_EMBED_BASE)/runtime
 PG_DATA_DIR ?= $(PG_EMBED_BASE)/data
+FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 
 # The development build standard (concordat rule `rust-build-defaults`):
 # the mold linker on Linux. The pin is stable, so the nightly-only parallel
@@ -81,7 +83,7 @@ STANDARD_RUSTFLAGS := $(if $(filter Linux,$(BUILD_HOST_OS)),-Clink-arg=-fuse-ld=
 build: target/debug/$(TARGET) ## Build debug binary
 release: target/release/$(TARGET) ## Build release binary
 
-all: check-fmt lint test test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
+all: check-fmt lint test test-feature-isolation test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
 
 clean: ## Remove build artifacts
 	$(CARGO) clean
@@ -100,6 +102,15 @@ test: prepare-pg-worker prepare-nested-builds ## Run tests with warnings treated
 	mkdir -p "$(PG_EMBED_BASE)"
 	chmod 1777 "$(PG_EMBED_BASE)"
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(TEST_FLAGS) $(BUILD_JOBS)
+
+test-feature-isolation: prepare-pg-worker ## Prove backend and async features stay independently selectable downstream
+	# The fixtures are a separate workspace with their own lockfile, so fetch it
+	# before the harness runs nested offline Cargo commands.
+	$(CARGO) fetch --locked --manifest-path "$(FEATURE_ISOLATION_MANIFEST)"
+	mkdir -p "$(PG_EMBED_BASE)"
+	chmod 1777 "$(PG_EMBED_BASE)"
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --ignored
 
 prepare-pg-worker: fetch-locked ## Build the locked pg_worker helper used by PostgreSQL tests
 	mkdir -p "$(dir $(PG_WORKER_PATH))"
@@ -158,11 +169,13 @@ typecheck: ## Type-check every target with all features enabled
 
 fmt: ## Format Rust and Markdown sources
 	$(CARGO) fmt --all
+	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all
 	$(MDTABLEFIX) --in-place $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	$(MDLINT) --fix "**/*.md"
 
 check-fmt: ## Verify formatting
 	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all -- --check
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
 markdownlint: spelling ## Lint Markdown files and enforce repository spelling

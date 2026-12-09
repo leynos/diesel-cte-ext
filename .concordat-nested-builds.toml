@@ -2,3 +2,8 @@
 path = "tests/trybuild.rs"
 subject = "compiler-diagnostics"
 covered_by = "make:prepare-nested-builds"
+
+[[builder]]
+path = "tests/feature_isolation/harness/src/lib.rs"
+subject = "feature-isolation"
+covered_by = "make:test-feature-isolation"
