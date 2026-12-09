@@ -121,10 +121,14 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   passed with exit 0: all four single-backend cases, both combined-backend
   cases, the root no-features and `async`-alone checks, and all four runtime
   CTE tests passed (the matrix test took 2224.16s under the admission queue).
-- [ ] `EP-M3` Negative control still to run. Gate state: `make check-fmt`,
-  `make lint`, `make test`, and `make test-feature-isolation` passed; the MSRV
-  check is running; the retained workflow-contract checks and `cs delta` are
-  pending. CodeRabbit review, draft pull request, and merge are pending.
+- [x] Negative control: the pre-fix manifest fails the matrix with
+      `fixture postgres-sync must not select libsqlite3-sys in its normal graph`.
+- [ ] `EP-M3` Gate state: `make check-fmt`, `make lint`, `make test`, the MSRV
+  check, `make markdownlint`, and the retained workflow-contract checks passed;
+  `make test-feature-isolation` passed before the review refactors and is
+  re-running. The CodeRabbit agent review's environment-injection finding is
+  fixed and tested; CodeScene is clean at 10.00. Draft pull request and merge
+  are pending.
 
 ## Surprises & discoveries
 
@@ -231,6 +235,18 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   combined cases use a `both` feature on the two PostgreSQL fixtures rather
   than new packages, and the module split keeps every file under the 400-line
   limit. Date/Author: 2026-12-08, implementation agent.
+- D8. Decision: inject a narrow environment reader into the harness's Cargo
+  runner instead of reading `CARGO` and `PG_EMBEDDED_WORKER` directly, and add
+  present/absent tests for the reader. Rationale: a CodeRabbit agent review
+  raised the repository's environment-injection rule; the composition root
+  supplies the real reader, and the tests use a fixed table. Date/Author:
+  2026-12-09, implementation agent.
+- D9. Decision: introduce `FixtureName` and `FeatureOwner` domain types in the
+  matrix assertions. Rationale: CodeScene flagged a bumpy road in
+  `assert_async_features`; extracting the shared assertions cleared that but
+  raised the module's string-argument ratio above its threshold. The domain
+  types remove the string arguments and restore code health to 10.00.
+  Date/Author: 2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 

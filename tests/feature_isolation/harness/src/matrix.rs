@@ -76,6 +76,43 @@ const ROOT_LIBRARY_CASES: [&[&str]; 2] = [
     &["--no-default-features", "--features", "async"],
 ];
 
+/// A fixture whose Cargo package name may appear in diagnostics.
+trait FixtureName {
+    /// Returns the fixture's Cargo package name.
+    fn name(&self) -> &'static str;
+}
+
+impl FixtureName for Case {
+    fn name(&self) -> &'static str {
+        self.package
+    }
+}
+
+impl FixtureName for CombinedCase {
+    fn name(&self) -> &'static str {
+        self.package
+    }
+}
+
+/// The package whose backend features are being compared.
+#[derive(Clone, Copy)]
+enum FeatureOwner {
+    /// The synchronous Diesel package.
+    Diesel,
+    /// The optional asynchronous package.
+    DieselAsync,
+}
+
+impl FeatureOwner {
+    /// Returns the package name used in diagnostics.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Diesel => "diesel",
+            Self::DieselAsync => "diesel-async",
+        }
+    }
+}
+
 /// Checks every fixture and root-library contract.
 ///
 /// Compile and graph checks run per case so a leak fails fast; runtime tests
@@ -93,11 +130,11 @@ fn backend_and_async_features_are_independently_selectable()
     let runner = CargoRunner::new(feature_target_dir(&workspace), env_reader);
 
     for case in &CASES {
-        check_fixture_compiles(&runner, &fixture_manifest, case.package, &[])?;
+        check_fixture_compiles(&runner, &fixture_manifest, case, &[])?;
         assert_single_backend_graph(&runner, &fixture_manifest, case)?;
     }
     for case in &COMBINED_CASES {
-        check_fixture_compiles(&runner, &fixture_manifest, case.package, case.features)?;
+        check_fixture_compiles(&runner, &fixture_manifest, case, case.features)?;
         assert_combined_graph(&runner, &fixture_manifest, case)?;
     }
     for feature_args in ROOT_LIBRARY_CASES {
@@ -127,11 +164,18 @@ fn feature_target_dir(workspace: &Path) -> PathBuf {
 fn check_fixture_compiles(
     runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    package: &str,
+    fixture: &impl FixtureName,
     features: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let args = with_features(
-        vec!["check", "--lib", "-p", package, "--locked", "--offline"],
+        vec![
+            "check",
+            "--lib",
+            "-p",
+            fixture.name(),
+            "--locked",
+            "--offline",
+        ],
         features,
     );
     runner.run(fixture_manifest, &args)?;
@@ -164,14 +208,14 @@ fn with_features<'a>(mut args: Vec<&'a str>, features: &'a [&'a str]) -> Vec<&'a
 fn fixture_tree(
     runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    package: &str,
+    fixture: &impl FixtureName,
     features: &[&str],
 ) -> Result<PackageTree, Box<dyn std::error::Error>> {
     let args = with_features(
         vec![
             "tree",
             "-p",
-            package,
+            fixture.name(),
             "--edges",
             "normal",
             "--locked",
@@ -193,20 +237,20 @@ fn assert_single_backend_graph(
     fixture_manifest: &Path,
     case: &Case,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let tree = fixture_tree(runner, fixture_manifest, case.package, &[])?;
+    let tree = fixture_tree(runner, fixture_manifest, case, &[])?;
     assert_package_present(&tree, "diesel-cte-ext")?;
     match case.backend {
-        "postgres" => assert_package_absent(&tree, "libsqlite3-sys", case.package)?,
+        "postgres" => assert_package_absent(&tree, "libsqlite3-sys", case)?,
         "sqlite" => {
-            assert_package_absent(&tree, "pq-sys", case.package)?;
-            assert_package_absent(&tree, "tokio-postgres", case.package)?;
+            assert_package_absent(&tree, "pq-sys", case)?;
+            assert_package_absent(&tree, "tokio-postgres", case)?;
         }
         backend => {
-            return Err(format!("fixture {} names unknown backend {backend}", case.package).into());
+            return Err(format!("fixture {} names unknown backend {backend}", case.name()).into());
         }
     }
-    assert_diesel_backends(case.package, &tree, &[case.backend])?;
-    assert_async_state(case.package, &tree, case.is_async, &[case.backend])
+    assert_diesel_backends(case, &tree, &[case.backend])?;
+    assert_async_state(case, &tree, case.is_async, &[case.backend])
 }
 
 /// Asserts a combined-backend fixture's graph shape.
@@ -215,10 +259,10 @@ fn assert_combined_graph(
     fixture_manifest: &Path,
     case: &CombinedCase,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let tree = fixture_tree(runner, fixture_manifest, case.package, case.features)?;
+    let tree = fixture_tree(runner, fixture_manifest, case, case.features)?;
     assert_package_present(&tree, "diesel-cte-ext")?;
-    assert_diesel_backends(case.package, &tree, &["postgres", "sqlite"])?;
-    assert_async_state(case.package, &tree, case.is_async, &["postgres", "sqlite"])
+    assert_diesel_backends(case, &tree, &["postgres", "sqlite"])?;
+    assert_async_state(case, &tree, case.is_async, &["postgres", "sqlite"])
 }
 
 /// Fails when a package is absent from a fixture's normal graph.
@@ -236,34 +280,83 @@ fn assert_package_present(
 fn assert_package_absent(
     tree: &PackageTree,
     package: &str,
-    fixture: &str,
+    fixture: &impl FixtureName,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Some(features) = tree.get(package) else {
         return Ok(());
     };
     Err(format!(
-        "fixture {fixture} must not select {package} in its normal graph; \
-         features {features:?}"
+        "fixture {} must not select {package} in its normal graph; \
+         features {features:?}",
+        fixture.name()
     )
     .into())
 }
 
 /// Asserts that Diesel enables exactly the expected backend features.
 fn assert_diesel_backends(
-    fixture: &str,
+    fixture: &impl FixtureName,
     tree: &PackageTree,
     expected: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let features = tree
         .get("diesel")
-        .ok_or_else(|| format!("diesel is missing from the {fixture} normal graph"))?;
-    for backend in ["postgres", "sqlite"] {
-        let is_expected = expected.contains(&backend);
-        let is_present = features.contains(backend);
-        if is_present != is_expected {
+        .ok_or_else(|| format!("diesel is missing from the {} normal graph", fixture.name()))?;
+    assert_backend_features(fixture, features, expected, FeatureOwner::Diesel)
+}
+
+/// Asserts that `diesel-async` appears exactly when `async` is selected, with
+/// the expected backends and without the others.
+fn assert_async_state(
+    fixture: &impl FixtureName,
+    tree: &PackageTree,
+    is_async: bool,
+    expected_backends: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    match (is_async, tree.get("diesel-async")) {
+        (false, Some(features)) => Err(format!(
+            "fixture {} is synchronous but the normal graph contains \
+             diesel-async with {features:?}",
+            fixture.name()
+        )
+        .into()),
+        (false, None) => Ok(()),
+        (true, None) => Err(format!(
+            "fixture {} selects async but diesel-async is absent",
+            fixture.name()
+        )
+        .into()),
+        (true, Some(features)) => assert_async_features(fixture, features, expected_backends),
+    }
+}
+
+/// Asserts the features enabled on `diesel-async` for an async fixture.
+fn assert_async_features(
+    fixture: &impl FixtureName,
+    features: &BTreeSet<String>,
+    expected_backends: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert_required_features(fixture, features, &["tokio", "async-connection-wrapper"])?;
+    assert_backend_features(
+        fixture,
+        features,
+        expected_backends,
+        FeatureOwner::DieselAsync,
+    )
+}
+
+/// Asserts that every named `diesel-async` feature is enabled.
+fn assert_required_features(
+    fixture: &impl FixtureName,
+    features: &BTreeSet<String>,
+    required: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    for feature in required {
+        if !features.contains(*feature) {
             return Err(format!(
-                "fixture {fixture}: diesel feature {backend} is {is_present}, \
-                 expected {is_expected}; features {features:?}"
+                "fixture {}: diesel-async is missing feature {feature}; \
+                 features {features:?}",
+                fixture.name()
             )
             .into());
         }
@@ -271,50 +364,22 @@ fn assert_diesel_backends(
     Ok(())
 }
 
-/// Asserts that `diesel-async` appears exactly when `async` is selected, with
-/// the expected backends and without the others.
-fn assert_async_state(
-    fixture: &str,
-    tree: &PackageTree,
-    is_async: bool,
-    expected_backends: &[&str],
-) -> Result<(), Box<dyn std::error::Error>> {
-    match (is_async, tree.get("diesel-async")) {
-        (false, Some(features)) => Err(format!(
-            "fixture {fixture} is synchronous but the normal graph contains \
-             diesel-async with {features:?}"
-        )
-        .into()),
-        (false, None) => Ok(()),
-        (true, None) => {
-            Err(format!("fixture {fixture} selects async but diesel-async is absent").into())
-        }
-        (true, Some(features)) => assert_async_features(fixture, features, expected_backends),
-    }
-}
-
-/// Asserts the features enabled on `diesel-async` for an async fixture.
-fn assert_async_features(
-    fixture: &str,
+/// Asserts that exactly the expected backend features are enabled on `owner`.
+fn assert_backend_features(
+    fixture: &impl FixtureName,
     features: &BTreeSet<String>,
-    expected_backends: &[&str],
+    expected: &[&str],
+    owner: FeatureOwner,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for required in ["tokio", "async-connection-wrapper"] {
-        if !features.contains(required) {
-            return Err(format!(
-                "fixture {fixture}: diesel-async is missing feature {required}; \
-                 features {features:?}"
-            )
-            .into());
-        }
-    }
     for backend in ["postgres", "sqlite"] {
-        let is_expected = expected_backends.contains(&backend);
+        let is_expected = expected.contains(&backend);
         let is_present = features.contains(backend);
         if is_present != is_expected {
             return Err(format!(
-                "fixture {fixture}: diesel-async backend {backend} is \
-                 {is_present}, expected {is_expected}; features {features:?}"
+                "fixture {}: {} backend {backend} is {is_present}, expected \
+                 {is_expected}; features {features:?}",
+                fixture.name(),
+                owner.as_str()
             )
             .into());
         }
