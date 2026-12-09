@@ -201,6 +201,10 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   `Etc/UTC` entries, unlike the local 18.6.1 archive. Evidence:
   `/tmp/issue204-ci-feature-isolation5.log`. Impact: the gate pins
   `PG_VERSION_REQ=18.6.1` (D16).
+- Observation: the 18.6.1 archive on the hosted runner also omits `UTC` and
+  `Etc/UTC`, but includes `UCT`. Evidence:
+  `/tmp/issue204-ci-feature-isolation6.log`. Impact: the gate sets both
+  `TZ=UCT` and `PGTZ=UCT` (D17).
 - Observation: the first full matrix run built the `pg_worker` helper in 72m
   54s under the admission queue, then reached the first fixture check but was
   stopped by the 2-hour background-command limit mid-compile. Evidence:
@@ -306,11 +310,17 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   `tzdata-legacy`; `Etc/UTC` is canonical and stays in the base package. The
   bundled libpq now matches the root-tested stack. Date/Author: 2026-12-09,
   implementation agent.
-- D16. Decision: set `PG_VERSION_REQ=18.6.1` for the fixture runtime, keeping
-  `TZ=Etc/UTC`. Rationale: a failure-only CI diagnostic showed the hosted job
-  downloading PostgreSQL 19.0.0, whose binary archive has no `UTC` or `Etc/UTC`
-  in `share/timezone`; 18.6.1 is the locally verified archive with the complete
-  timezone data. Date/Author: 2026-12-09, implementation agent.
+- D16. Decision: set `PG_VERSION_REQ=18.6.1` for the fixture runtime.
+  Rationale: a failure-only CI diagnostic showed the hosted job downloading
+  PostgreSQL 19.0.0; pinning the locally verified 18.6.1 avoids that
+  pre-release. The zone choice is recorded in D17. Date/Author: 2026-12-09,
+  implementation agent.
+- D17. Decision: use `UCT` for both `TZ` and `PGTZ` rather than `Etc/UTC`.
+  Rationale: the CI diagnostic showed that both the 19.0.0 and 18.6.1 binary
+  archives omit `UTC` and `Etc/UTC` from `share/timezone`, while `UCT` is
+  present. `TZ=UCT` sets the server's default zone and `PGTZ=UCT` makes libpq
+  request the same zone, so neither side asks for a missing entry. Date/Author:
+  2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 

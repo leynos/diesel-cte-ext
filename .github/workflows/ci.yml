@@ -61,10 +61,12 @@ jobs:
       - name: Test feature isolation
         env:
           RUSTFLAGS: -D warnings
-          # PostgreSQL 19.0.0's binary archive omits UTC from share/timezone.
-          # Pin the known-good 18.6.1 runtime and use the canonical zone.
+          # PostgreSQL binary archives omit UTC and Etc/UTC from share/timezone
+          # but include the equivalent UCT zone. Pin the known-good 18.6.1
+          # runtime and use UCT for both the server and libpq.
           PG_VERSION_REQ: '=18.6.1'
-          TZ: Etc/UTC
+          PGTZ: UCT
+          TZ: UCT
           TZDIR: /usr/share/zoneinfo
         run: make test-feature-isolation
       - name: Diagnose embedded PostgreSQL
