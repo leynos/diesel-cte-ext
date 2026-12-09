@@ -302,11 +302,11 @@ also checks the default and default-plus-async graphs, the combined
 default-backend graph by enabling the fixtures' `both` feature, and compiles
 the root library with no features and with `async` alone. Cargo commands run
 offline against `target/feature-isolation` after the fetch, and the standard
-`RUSTFLAGS` composition applies. The target exports `TZ=Etc/UTC` for the
-embedded PostgreSQL runtime: Ubuntu 24.04 and later moved legacy timezone links
-such as `UTC` from `tzdata` into `tzdata-legacy`, while `Etc/UTC` is canonical
-and remains in the base package. The `feature-isolation` job in
-`.github/workflows/ci.yml` runs the same target.
+`RUSTFLAGS` composition applies. The target exports `PG_VERSION_REQ=18.6.1` and
+`TZ=Etc/UTC` for the embedded PostgreSQL runtime: the PostgreSQL 19.0.0 binary
+archive omits `UTC` from `share/timezone`, and Ubuntu 24.04 and later moved
+legacy timezone links such as `UTC` from `tzdata` into `tzdata-legacy`. The
+`feature-isolation` job in `.github/workflows/ci.yml` runs the same target.
 
 The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
 `pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in

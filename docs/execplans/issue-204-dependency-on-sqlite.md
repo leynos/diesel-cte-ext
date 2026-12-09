@@ -196,6 +196,11 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   notes and the pvlib ReadTheDocs issue document the same change. Evidence: the
   CI log and the Ubuntu release notes. Impact: the gate now runs with
   `TZ=Etc/UTC` and the root-tested libpq (D15).
+- Observation: the failure-only CI diagnostic showed the hosted runtime was
+  PostgreSQL 19.0.0, and its `share/timezone` directory has no `UTC` or
+  `Etc/UTC` entries, unlike the local 18.6.1 archive. Evidence:
+  `/tmp/issue204-ci-feature-isolation5.log`. Impact: the gate pins
+  `PG_VERSION_REQ=18.6.1` (D16).
 - Observation: the first full matrix run built the `pg_worker` helper in 72m
   54s under the admission queue, then reached the first fixture check but was
   stopped by the 2-hour background-command limit mid-compile. Evidence:
@@ -301,6 +306,11 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   `tzdata-legacy`; `Etc/UTC` is canonical and stays in the base package. The
   bundled libpq now matches the root-tested stack. Date/Author: 2026-12-09,
   implementation agent.
+- D16. Decision: set `PG_VERSION_REQ=18.6.1` for the fixture runtime, keeping
+  `TZ=Etc/UTC`. Rationale: a failure-only CI diagnostic showed the hosted job
+  downloading PostgreSQL 19.0.0, whose binary archive has no `UTC` or `Etc/UTC`
+  in `share/timezone`; 18.6.1 is the locally verified archive with the complete
+  timezone data. Date/Author: 2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 
