@@ -66,6 +66,25 @@ jobs:
           TZ: Etc/UTC
           TZDIR: /usr/share/zoneinfo
         run: make test-feature-isolation
+      - name: Diagnose embedded PostgreSQL
+        if: failure()
+        run: |
+          set -u
+          echo '=== environment ==='
+          env | grep -E '^(TZ|TZDIR|PG)' | sort || true
+          echo '=== runtime timezone directories ==='
+          find target/pg-embed-runs -maxdepth 5 -type d -name timezone -print 2>/dev/null || true
+          find target/pg-embed-runs -maxdepth 5 -type d -name timezone \
+            -exec ls -la {} \; 2>/dev/null || true
+          find target/pg-embed-runs -maxdepth 5 -type d -name timezone \
+            -exec ls -l {}/UTC {}/Etc/UTC \; 2>&1 || true
+          echo '=== postgresql.conf timezone ==='
+          find target/pg-embed-runs -name postgresql.conf \
+            -exec sh -c 'echo "== $1"; grep -nE "^[[:space:]]*timezone" "$1" || true' _ {} \; \
+            2>/dev/null || true
+          echo '=== PostgreSQL logs ==='
+          find target/pg-embed-runs -name '*.log' \
+            -exec sh -c 'echo "== $1"; tail -80 "$1" || true' _ {} \; 2>/dev/null || true
   build-test:
     runs-on: ubuntu-latest
     permissions:
