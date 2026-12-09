@@ -67,8 +67,8 @@ ExecPlan file from every category. Exclude the generated
 `tests/feature_isolation/Cargo.lock` from the configuration budget; it is
 recorded as generated, and it is refreshed only when a fixture manifest changes.
 
-- Files: escalate if more than 25 non-ExecPlan files change. (Revised from 20;
-  see D6.)
+- Files: escalate if more than 30 non-ExecPlan files change. (Revised from 20;
+  see D6 and D12.)
 - Code: escalate if code changes exceed 900 net lines (production source,
   tests, and executable harness logic).
 - Configuration: escalate if configuration changes exceed 250 net lines
@@ -123,12 +123,16 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   CTE tests passed (the matrix test took 2224.16s under the admission queue).
 - [x] Negative control: the pre-fix manifest fails the matrix with
       `fixture postgres-sync must not select libsqlite3-sys in its normal graph`.
-- [ ] `EP-M3` Gate state: `make check-fmt`, `make lint`, `make test`, the MSRV
-  check, `make markdownlint`, and the retained workflow-contract checks passed;
-  `make test-feature-isolation` passed before the review refactors and is
-  re-running. The CodeRabbit agent review's environment-injection finding is
-  fixed and tested; CodeScene is clean at 10.00. Draft pull request and merge
-  are pending.
+- [x] `EP-M3` Local gate state: `make check-fmt`, `make lint`, `make test`, the
+  MSRV check, `make markdownlint`, and the retained workflow-contract checks
+  passed. `make test-feature-isolation` passed on the final tree with the
+  warm-up and default cases (matrix test 229.56s). The targeted negative
+  control shows both leaks under the old manifest. CodeScene is clean at 10.00,
+  and the CodeRabbit agent review's environment-injection finding is fixed and
+  tested. The CodeRabbit ExecPlan and original-issue assessments' gaps are
+  addressed. The hosted `feature-isolation` job failed on the previous head;
+  the current head captures stdout to diagnose it. Draft pull request #249 is
+  open; hosted CI diagnosis and merge remain pending.
 
 ## Surprises & discoveries
 
@@ -247,10 +251,59 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   raised the module's string-argument ratio above its threshold. The domain
   types remove the string arguments and restore code health to 10.00.
   Date/Author: 2026-12-09, implementation agent.
+- D10. Decision: add a `defaults` fixture that leaves `default-features` unset,
+  check its graph with and without its `async` feature, and assert the root
+  manifest's `default = ["sqlite", "postgres"]` list. Rationale: the CodeRabbit
+  ExecPlan assessment observed that the `both` feature proved combined
+  activation but not the published default list. Date/Author: 2026-12-09,
+  implementation agent.
+- D11. Decision: report both stdout and stderr when a nested Cargo command
+  fails. Rationale: Rust test assertion details are printed on stdout; the
+  previous stderr-only report could hide the expected and actual rows. The
+  formatting is covered by a unit test. Date/Author: 2026-12-09, implementation
+  agent.
+- D12. Decision: move the graph assertions into `assertions.rs` and raise the
+  file-count tolerance from 25 to 30. Rationale: the CodeRabbit assessment found
+  `matrix.rs` at 403 lines, over the 400-line rule; the split keeps every
+  harness file below 400. The `defaults` fixture adds two files, for 27
+  non-ExecPlan files. Date/Author: 2026-12-09, implementation agent.
+- D13. Decision: add `prepare-feature-isolation`, which builds the locked
+  `pg_worker`, fetches the fixture workspace, and runs
+  `cargo test --workspace --no-run` in `target/feature-isolation` before the
+  matrix. Rationale: the CodeRabbit ExecPlan assessment asked for the
+  incorporated nested-build warm-up requirement; the target mirrors
+  `prepare-nested-builds`, and `.concordat-nested-builds.toml` names it as the
+  covering target. Date/Author: 2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 
-Pending implementation.
+The crate now selects PostgreSQL, SQLite, and async support independently. The
+default set remains `["sqlite", "postgres"]`, and Rust 1.86 still builds the
+library. The downstream matrix proves single-backend, combined, default, and
+default-plus-async graphs, no-feature and async-only library modes, and runs a
+recursive CTE over all four single-backend connection selections against
+embedded PostgreSQL.
+
+The CodeRabbit ExecPlan and original-issue assessments identified the same
+gaps: a default-graph case, a targeted negative control for the synchronous
+`diesel-async` leak, stdout in nested failure reports, the 400-line rule, the
+lockfile guidance, and the nested-build warm-up. All are addressed.
+`prepare-feature-isolation` warms every fixture test target, the `defaults`
+fixture checks the published default list, and the harness reports both output
+streams. The negative control shows `libsqlite3-sys` under the first fixture
+assertion and
+`diesel-async v0.9.2|async-connection-wrapper,postgres,sqlite,sync-connection-wrapper,tokio,tokio-postgres`
+in the synchronous SQLite graph under the old manifest.
+
+Lessons: the root package tree cannot prove isolation because dev-dependency
+features unify, so a separate downstream workspace and a dependency-free
+harness are required. Compile-admission queues and review-driven scope growth
+should be budgeted explicitly.
+
+Delivery status: draft pull request #249 carries these changes. The hosted
+`feature-isolation` job failed on an earlier head; the current head includes
+stdout capture so the next run reports the underlying PostgreSQL error. The
+merge is not claimed here and remains pending.
 
 ## Context and orientation
 

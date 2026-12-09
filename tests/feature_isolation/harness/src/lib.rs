@@ -12,6 +12,8 @@
 //! clusters.
 
 #[cfg(test)]
+mod assertions;
+#[cfg(test)]
 mod cargo;
 #[cfg(test)]
 mod matrix;

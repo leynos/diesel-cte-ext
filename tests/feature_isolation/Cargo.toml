@@ -6,6 +6,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "defaults",
     "harness",
     "postgres-sync",
     "postgres-async",

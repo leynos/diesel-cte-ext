@@ -1,7 +1,7 @@
-.PHONY: help all clean test test-feature-isolation build release lint typecheck \
-	fmt check-fmt markdownlint nixie fetch-locked prepare-pg-worker \
-	prepare-nested-builds spelling test-prepare-pg-worker \
-	test-workflow-contracts interrogate
+.PHONY: help all clean test test-feature-isolation prepare-feature-isolation \
+	build release lint typecheck fmt check-fmt markdownlint nixie \
+	fetch-locked prepare-pg-worker prepare-nested-builds spelling \
+	test-prepare-pg-worker test-workflow-contracts interrogate
 
 
 TARGET ?= libdiesel-cte-ext.rlib
@@ -103,10 +103,14 @@ test: prepare-pg-worker prepare-nested-builds ## Run tests with warnings treated
 	chmod 1777 "$(PG_EMBED_BASE)"
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(TEST_FLAGS) $(BUILD_JOBS)
 
-test-feature-isolation: prepare-pg-worker ## Prove backend and async features stay independently selectable downstream
+prepare-feature-isolation: prepare-pg-worker ## Build the fixture test targets before the matrix runs
 	# The fixtures are a separate workspace with their own lockfile, so fetch it
-	# before the harness runs nested offline Cargo commands.
+	# before the nested offline Cargo commands. Building every fixture target
+	# here warms the matrix, mirroring `prepare-nested-builds` for trybuild.
 	$(CARGO) fetch --locked --manifest-path "$(FEATURE_ISOLATION_MANIFEST)"
+	CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --workspace --no-run --locked --offline
+
+test-feature-isolation: prepare-feature-isolation ## Prove backend and async features stay independently selectable downstream
 	mkdir -p "$(PG_EMBED_BASE)"
 	chmod 1777 "$(PG_EMBED_BASE)"
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline

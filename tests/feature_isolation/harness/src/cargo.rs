@@ -48,13 +48,7 @@ impl<'a> CargoRunner<'a> {
             return Ok(output);
         }
 
-        Err(format!(
-            "`cargo {}` failed for {}:\n{}",
-            args.join(" "),
-            manifest.display(),
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into())
+        Err(format_failure(args, manifest, &output.stdout, &output.stderr).into())
     }
 
     /// Returns the Cargo executable, preferring the one that launched the
@@ -62,6 +56,20 @@ impl<'a> CargoRunner<'a> {
     fn program(&self) -> OsString {
         (self.env)("CARGO").unwrap_or_else(|| OsString::from("cargo"))
     }
+}
+
+/// Formats a failed nested Cargo invocation, preserving both output streams.
+///
+/// Rust test failures print their assertion details on stdout, so reporting
+/// only stderr would lose the expected and actual values.
+fn format_failure(args: &[&str], manifest: &Path, stdout: &[u8], stderr: &[u8]) -> String {
+    format!(
+        "`cargo {}` failed for {}:\nstdout:\n{}\nstderr:\n{}",
+        args.join(" "),
+        manifest.display(),
+        String::from_utf8_lossy(stdout),
+        String::from_utf8_lossy(stderr)
+    )
 }
 
 #[cfg(test)]
@@ -117,5 +125,24 @@ mod tests {
         assert!(runner.is_set("PG_EMBEDDED_WORKER"), "a set worker path");
         assert!(!runner.is_set("EMPTY"), "an empty value is not set");
         assert!(!runner.is_set("MISSING"), "an absent value is not set");
+    }
+
+    /// Verifies that a failed command keeps both output streams.
+    #[test]
+    fn cargo_failure_reports_stdout_and_stderr() {
+        let report = format_failure(
+            &["test"],
+            Path::new("Cargo.toml"),
+            b"expected rows",
+            b"compiler error",
+        );
+        assert!(
+            report.contains("stdout:\nexpected rows"),
+            "stdout is included: {report}"
+        );
+        assert!(
+            report.contains("stderr:\ncompiler error"),
+            "stderr is included: {report}"
+        );
     }
 }
