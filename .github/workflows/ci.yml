@@ -61,6 +61,9 @@ jobs:
       - name: Test feature isolation
         env:
           RUSTFLAGS: -D warnings
+          # Ubuntu 24.04 and later moved legacy timezone links out of tzdata.
+          # `Etc/UTC` is canonical and present in the base package.
+          TZ: Etc/UTC
           TZDIR: /usr/share/zoneinfo
         run: make test-feature-isolation
   build-test:

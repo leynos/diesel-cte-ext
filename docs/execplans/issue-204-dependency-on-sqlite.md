@@ -190,6 +190,12 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   passed with its older embedded PostgreSQL stack. Evidence:
   `/tmp/issue204-ci-feature-isolation2.log`. Impact: the fixture lock now pins
   the embedded PostgreSQL stack to the root versions (D14).
+- Observation: the timezone failure persisted after pinning the PostgreSQL
+  server crates. The hosted runner is Ubuntu 26.04, whose tzdata split moved
+  legacy links such as `UTC` into `tzdata-legacy`; the Ubuntu 24.04 release
+  notes and the pvlib ReadTheDocs issue document the same change. Evidence: the
+  CI log and the Ubuntu release notes. Impact: the gate now runs with
+  `TZ=Etc/UTC` and the root-tested libpq (D15).
 - Observation: the first full matrix run built the `pg_worker` helper in 72m
   54s under the admission queue, then reached the first fixture check but was
   stopped by the 2-hour background-command limit mid-compile. Evidence:
@@ -288,6 +294,13 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   stack, while the root `build-test` job passes with 0.20.2. The fixture
   runtime now matches the repository's tested embedded PostgreSQL stack.
   Date/Author: 2026-12-09, implementation agent.
+- D15. Decision: run the fixture runtime with `TZ=Etc/UTC` and pin `pq-sys`
+  and `pq-src` to the root lock versions. Rationale: the timezone failure
+  persisted after pinning the PostgreSQL server crates. The hosted runner is
+  Ubuntu 26.04, where the tzdata split moved legacy links such as `UTC` into
+  `tzdata-legacy`; `Etc/UTC` is canonical and stays in the base package. The
+  bundled libpq now matches the root-tested stack. Date/Author: 2026-12-09,
+  implementation agent.
 
 ## Outcomes & retrospective
 
