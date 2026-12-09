@@ -125,14 +125,14 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
       `fixture postgres-sync must not select libsqlite3-sys in its normal graph`.
 - [x] `EP-M3` Local gate state: `make check-fmt`, `make lint`, `make test`, the
   MSRV check, `make markdownlint`, and the retained workflow-contract checks
-  passed. `make test-feature-isolation` passed on the final tree with the
-  warm-up and default cases (matrix test 229.56s). The targeted negative
-  control shows both leaks under the old manifest. CodeScene is clean at 10.00,
-  and the CodeRabbit agent review's environment-injection finding is fixed and
-  tested. The CodeRabbit ExecPlan and original-issue assessments' gaps are
-  addressed. The hosted `feature-isolation` job failed on the previous head;
-  the current head captures stdout to diagnose it. Draft pull request #249 is
-  open; hosted CI diagnosis and merge remain pending.
+  passed. `make test-feature-isolation` passed with the warm-up and default
+  cases (matrix test 229.56s). The targeted negative control shows both leaks
+  under the old manifest. CodeScene is clean at 10.00, and the CodeRabbit agent
+  review's environment-injection finding is fixed and tested.
+- [ ] The CodeRabbit ExecPlan and original-issue assessment gaps are addressed;
+  the fixture lock now pins the embedded PostgreSQL stack to the root versions.
+  A local gate rerun and a hosted `feature-isolation` rerun on the new head are
+  pending. Draft pull request #249 is open; merge is pending.
 
 ## Surprises & discoveries
 
@@ -183,6 +183,13 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   parser self-test passes in 0.35 seconds. Evidence:
   `/tmp/harness-selftest.out`. Impact: the parser assumptions and the harness
   crate are validated independently of the long fixture builds.
+- Observation: the hosted `feature-isolation` job failed in the `postgres-sync`
+  runtime test with
+  `failed to connect … invalid value for parameter "TimeZone": "UTC"`. The
+  local test passed with the same fixture lock, while the root `build-test` job
+  passed with its older embedded PostgreSQL stack. Evidence:
+  `/tmp/issue204-ci-feature-isolation2.log`. Impact: the fixture lock now pins
+  the embedded PostgreSQL stack to the root versions (D14).
 - Observation: the first full matrix run built the `pg_worker` helper in 72m
   54s under the admission queue, then reached the first fixture check but was
   stopped by the 2-hour background-command limit mid-compile. Evidence:
@@ -274,6 +281,13 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   incorporated nested-build warm-up requirement; the target mirrors
   `prepare-nested-builds`, and `.concordat-nested-builds.toml` names it as the
   covering target. Date/Author: 2026-12-09, implementation agent.
+- D14. Decision: pin the fixture lock's `postgresql_embedded`,
+  `postgresql_archive`, and `postgresql_commands` to 0.20.2, the root lock
+  versions. Rationale: the hosted `feature-isolation` job failed with
+  `invalid value for parameter "TimeZone": "UTC"` under the fixture's 0.20.4
+  stack, while the root `build-test` job passes with 0.20.2. The fixture
+  runtime now matches the repository's tested embedded PostgreSQL stack.
+  Date/Author: 2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 

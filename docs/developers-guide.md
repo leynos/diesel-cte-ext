@@ -280,9 +280,9 @@ that drives them. Each fixture declares `diesel` (and, for async cases,
 `pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
 cluster; the SQLite fixtures use an in-memory database. The workspace is
 excluded from `cargo package`, and its lockfile pins the fixtures' resolved
-versions: Diesel matches the root lock, while some transitive patch versions
-differ. Refresh it when a fixture manifest changes or the root package version
-changes.
+versions: the embedded PostgreSQL stack and Diesel match the root lock, while
+some other transitive patch versions differ. Refresh it when a fixture manifest
+changes or the root package version changes.
 
 Run the gate with:
 
