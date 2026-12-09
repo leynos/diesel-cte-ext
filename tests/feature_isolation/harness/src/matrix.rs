@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-    cargo::run_cargo,
+    cargo::{CargoRunner, EnvReader},
     tree::{PackageTree, parse_package_tree},
 };
 
@@ -88,21 +88,23 @@ fn backend_and_async_features_are_independently_selectable()
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let fixture_manifest = workspace.join("Cargo.toml");
     let root_manifest = workspace.join("../../Cargo.toml");
-    let target_dir = feature_target_dir(&workspace);
+    let read_env = |name: &str| env::var_os(name);
+    let env_reader: &EnvReader<'_> = &read_env;
+    let runner = CargoRunner::new(feature_target_dir(&workspace), env_reader);
 
     for case in &CASES {
-        check_fixture_compiles(&fixture_manifest, &target_dir, case.package, &[])?;
-        assert_single_backend_graph(&fixture_manifest, &target_dir, case)?;
+        check_fixture_compiles(&runner, &fixture_manifest, case.package, &[])?;
+        assert_single_backend_graph(&runner, &fixture_manifest, case)?;
     }
     for case in &COMBINED_CASES {
-        check_fixture_compiles(&fixture_manifest, &target_dir, case.package, case.features)?;
-        assert_combined_graph(&fixture_manifest, &target_dir, case)?;
+        check_fixture_compiles(&runner, &fixture_manifest, case.package, case.features)?;
+        assert_combined_graph(&runner, &fixture_manifest, case)?;
     }
     for feature_args in ROOT_LIBRARY_CASES {
-        check_root_library(&root_manifest, &target_dir, feature_args)?;
+        check_root_library(&runner, &root_manifest, feature_args)?;
     }
     for case in &CASES {
-        run_fixture_tests(&fixture_manifest, &target_dir, case)?;
+        run_fixture_tests(&runner, &fixture_manifest, case)?;
     }
     Ok(())
 }
@@ -123,8 +125,8 @@ fn feature_target_dir(workspace: &Path) -> PathBuf {
 /// declaration has no backend feature, so the connection type must come from
 /// `diesel-cte-ext`.
 fn check_fixture_compiles(
+    runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    target_dir: &Path,
     package: &str,
     features: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -132,20 +134,20 @@ fn check_fixture_compiles(
         vec!["check", "--lib", "-p", package, "--locked", "--offline"],
         features,
     );
-    run_cargo(fixture_manifest, target_dir, &args)?;
+    runner.run(fixture_manifest, &args)?;
     Ok(())
 }
 
 /// Compiles the root library with the given feature selection.
 fn check_root_library(
+    runner: &CargoRunner<'_>,
     root_manifest: &Path,
-    target_dir: &Path,
     feature_args: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut args = vec!["check", "--lib"];
     args.extend_from_slice(feature_args);
     args.extend(["--locked", "--offline"]);
-    run_cargo(root_manifest, target_dir, &args)?;
+    runner.run(root_manifest, &args)?;
     Ok(())
 }
 
@@ -160,8 +162,8 @@ fn with_features<'a>(mut args: Vec<&'a str>, features: &'a [&'a str]) -> Vec<&'a
 
 /// Resolves a fixture's normal dependency graph.
 fn fixture_tree(
+    runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    target_dir: &Path,
     package: &str,
     features: &[&str],
 ) -> Result<PackageTree, Box<dyn std::error::Error>> {
@@ -181,17 +183,17 @@ fn fixture_tree(
         ],
         features,
     );
-    let output = run_cargo(fixture_manifest, target_dir, &args)?;
+    let output = runner.run(fixture_manifest, &args)?;
     Ok(parse_package_tree(&String::from_utf8_lossy(&output.stdout)))
 }
 
 /// Asserts a single-backend fixture's graph shape.
 fn assert_single_backend_graph(
+    runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    target_dir: &Path,
     case: &Case,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let tree = fixture_tree(fixture_manifest, target_dir, case.package, &[])?;
+    let tree = fixture_tree(runner, fixture_manifest, case.package, &[])?;
     assert_package_present(&tree, "diesel-cte-ext")?;
     match case.backend {
         "postgres" => assert_package_absent(&tree, "libsqlite3-sys", case.package)?,
@@ -209,11 +211,11 @@ fn assert_single_backend_graph(
 
 /// Asserts a combined-backend fixture's graph shape.
 fn assert_combined_graph(
+    runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    target_dir: &Path,
     case: &CombinedCase,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let tree = fixture_tree(fixture_manifest, target_dir, case.package, case.features)?;
+    let tree = fixture_tree(runner, fixture_manifest, case.package, case.features)?;
     assert_package_present(&tree, "diesel-cte-ext")?;
     assert_diesel_backends(case.package, &tree, &["postgres", "sqlite"])?;
     assert_async_state(case.package, &tree, case.is_async, &["postgres", "sqlite"])
@@ -323,14 +325,14 @@ fn assert_async_features(
 /// Runs a single-backend fixture's library tests, which execute a CTE through
 /// its connection.
 fn run_fixture_tests(
+    runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
-    target_dir: &Path,
     case: &Case,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if case.backend == "postgres" && env::var_os("PG_EMBEDDED_WORKER").is_none() {
+    if case.backend == "postgres" && !runner.is_set("PG_EMBEDDED_WORKER") {
         return Err("PG_EMBEDDED_WORKER is unset; run `make test-feature-isolation`".into());
     }
     let args = vec!["test", "--lib", "-p", case.package, "--locked", "--offline"];
-    run_cargo(fixture_manifest, target_dir, &args)?;
+    runner.run(fixture_manifest, &args)?;
     Ok(())
 }
