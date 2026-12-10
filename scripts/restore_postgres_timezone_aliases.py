@@ -67,25 +67,35 @@ def restore_alias(timezone_dir: Path, alias: str, source: Path) -> bool:
     return True
 
 
-def restore_root(root: Path) -> int:
-    """Restore every missing alias beneath ``root`` and report how many.
+def require_source_zone(timezone_dir: Path) -> Path:
+    """Return the ``UCT`` zone file, or fail when the layout has changed.
 
-    A root without a ``UCT`` entry no longer matches the archive layout this
-    repair was written for, so it fails rather than silently leaving Diesel
-    without the zone it requires.
+    A timezone database without ``UCT`` no longer matches the archive layout
+    this repair was written for, so it fails rather than silently leaving
+    Diesel without the zone it requires.
     """
+    source = timezone_dir / SOURCE_ZONE
+    if not source.is_file():
+        raise RestoreError(
+            f"{timezone_dir} has no {SOURCE_ZONE} zone to copy the aliases from"
+        )
+    return source
+
+
+def restore_timezone_dir(timezone_dir: Path) -> int:
+    """Restore every missing alias in one timezone database."""
+    source = require_source_zone(timezone_dir)
     restored = 0
-    for timezone_dir in find_timezone_dirs(root):
-        source = timezone_dir / SOURCE_ZONE
-        if not source.is_file():
-            raise RestoreError(
-                f"{timezone_dir} has no {SOURCE_ZONE} zone to copy the aliases from"
-            )
-        for alias in ALIASES:
-            if restore_alias(timezone_dir, alias, source):
-                print(f"restored timezone alias {alias} from {SOURCE_ZONE} in {timezone_dir}")
-                restored += 1
+    for alias in ALIASES:
+        if restore_alias(timezone_dir, alias, source):
+            print(f"restored timezone alias {alias} from {SOURCE_ZONE} in {timezone_dir}")
+            restored += 1
     return restored
+
+
+def restore_root(root: Path) -> int:
+    """Restore every missing alias beneath ``root`` and report how many."""
+    return sum(restore_timezone_dir(directory) for directory in find_timezone_dirs(root))
 
 
 def main(argv: list[str] | None = None) -> int:
