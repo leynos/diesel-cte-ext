@@ -129,10 +129,15 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   cases (matrix test 229.56s). The targeted negative control shows both leaks
   under the old manifest. CodeScene is clean at 10.00, and the CodeRabbit agent
   review's environment-injection finding is fixed and tested.
-- [ ] The CodeRabbit ExecPlan and original-issue assessment gaps are addressed;
-  the fixture lock now pins the embedded PostgreSQL stack to the root versions.
-  A local gate rerun and a hosted `feature-isolation` rerun on the new head are
-  pending. Draft pull request #249 is open; merge is pending.
+- [x] The CodeRabbit ExecPlan and original-issue assessment gaps are addressed;
+  the fixture lock pins the embedded PostgreSQL stack to the root versions.
+- [x] Hosted `feature-isolation` diagnosis: the failure is Diesel's
+  unconditional `SET TIME ZONE 'UTC'` against a runtime whose `UTC` alias was
+  dropped when the archive's hard-link entries were extracted. The gate now
+  prepares the pinned runtime and restores both aliases (D18), with unit tests
+  for the repair script.
+- [ ] A local gate rerun and a hosted `feature-isolation` rerun on the D18 head
+  are pending. Draft pull request #249 is open; merge is pending.
 
 ## Surprises & discoveries
 
@@ -203,8 +208,24 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   `PG_VERSION_REQ=18.6.1` (D16).
 - Observation: the 18.6.1 archive on the hosted runner also omits `UTC` and
   `Etc/UTC`, but includes `UCT`. Evidence:
-  `/tmp/issue204-ci-feature-isolation6.log`. Impact: the gate sets both
-  `TZ=UCT` and `PGTZ=UCT` (D17).
+  `/tmp/issue204-ci-feature-isolation6.log`. Impact: the gate set both `TZ=UCT`
+  and `PGTZ=UCT`; this did not fix the failure, which led to D18.
+- Observation: the hosted archive's missing zones are an extraction artefact,
+  not an archive omission. The upstream
+  `postgresql-18.6.1-x86_64-unknown-linux-gnu.tar.gz` stores
+  `share/timezone/UTC` and `share/timezone/Etc/UTC` as hard links to `UCT`, and
+  `postgresql_archive`'s tar extractor handles directories, regular files and
+  symbolic links but skips hard-link members. Evidence: the release manifest
+  lists both paths; `tar -tvzf` shows `hrw-` entries; and `tar_gz_extractor.rs`
+  has no hard-link branch.
+- Observation: Diesel's `PgConnection::establish` runs
+  `SET TIME ZONE 'UTC'` in `set_config_options`, so the session timezone is
+  `UTC` regardless of `TZ` or `PGTZ`; a server whose runtime lacks the zone
+  rejects the connection with `invalid value for parameter "TimeZone"` and
+  ambient environment variables cannot influence it. Evidence: `diesel-2.3.14`
+  `src/pg/connection/mod.rs`, and a local stripped runtime reproduces the exact
+  error with `PGTZ=UTC`. Impact: the fixture gate restores the `UTC` and
+  `Etc/UTC` aliases from `UCT` before any fixture starts a server (D18).
 - Observation: the first full matrix run built the `pg_worker` helper in 72m
   54s under the admission queue, then reached the first fixture check but was
   stopped by the 2-hour background-command limit mid-compile. Evidence:
@@ -320,7 +341,21 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   archives omit `UTC` and `Etc/UTC` from `share/timezone`, while `UCT` is
   present. `TZ=UCT` sets the server's default zone and `PGTZ=UCT` makes libpq
   request the same zone, so neither side asks for a missing entry. Date/Author:
-  2026-12-09, implementation agent.
+  2026-12-09, implementation agent. Superseded by D18: `PGTZ` cannot satisfy
+  Diesel's unconditional `SET TIME ZONE 'UTC'`.
+- D18. Decision: prepare the pinned embedded PostgreSQL runtime in the
+  `prepare-embedded-postgres` Make target with the setup-only
+  `pg_embedded_setup_unpriv` helper, then restore the `UTC` and `Etc/UTC`
+  timezone aliases from `UCT` with
+  `scripts/restore_postgres_timezone_aliases.py` before any fixture starts a
+  server. Rationale: the upstream archive defines the two aliases as hard links
+  to `UCT`, and the extractor used by `postgresql_embedded` skips hard-link
+  members. Diesel's `PgConnection::establish` always runs
+  `SET TIME ZONE 'UTC'`, so the runtime must resolve `UTC`; neither `TZ` nor
+  `PGTZ` can change that. The helper uses a scratch `PG_DATA_DIR` so the
+  fixtures keep their own cluster state and randomly generated passwords, and
+  the repair script is idempotent with a failing exit when the archive layout
+  changes. Date/Author: 2026-12-09, implementation agent.
 
 ## Outcomes & retrospective
 

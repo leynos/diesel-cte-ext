@@ -291,9 +291,10 @@ make test-feature-isolation
 ```
 
 The target first runs `prepare-feature-isolation`, which builds the locked
-`pg_worker` helper, fetches the fixture workspace, and builds every fixture
-test target with `cargo test --workspace --no-run`, mirroring
-`prepare-nested-builds`. The matrix then runs the ignored test in
+`pg_worker` helper and the setup-only `pg_embedded_setup_unpriv` helper,
+fetches the fixture workspace, prepares the pinned PostgreSQL runtime, and
+builds every fixture test target with `cargo test --workspace --no-run`,
+mirroring `prepare-nested-builds`. The matrix then runs the ignored test in
 `tests/feature_isolation/harness/src/matrix.rs` and reuses those artefacts. For
 each single-backend fixture the harness runs `cargo check --lib` (compile-time
 isolation), `cargo tree --edges normal` (the normal dependency graph), and
@@ -302,11 +303,26 @@ also checks the default and default-plus-async graphs, the combined
 default-backend graph by enabling the fixtures' `both` feature, and compiles
 the root library with no features and with `async` alone. Cargo commands run
 offline against `target/feature-isolation` after the fetch, and the standard
-`RUSTFLAGS` composition applies. The target exports `PG_VERSION_REQ=18.6.1`,
-`TZ=UCT`, and `PGTZ=UCT` for the embedded PostgreSQL runtime: the PostgreSQL
-binary archives omit the `UTC` and `Etc/UTC` zones from `share/timezone` but
-include the equivalent `UCT` zone, so both the server and libpq use it. The
-`feature-isolation` job in `.github/workflows/ci.yml` runs the same target.
+`RUSTFLAGS` composition applies. The target pins the embedded PostgreSQL
+runtime with `PG_EMBED_VERSION_REQ=18.6.1` and runs the server with `TZ=UCT`.
+
+The upstream PostgreSQL archive stores `share/timezone/UTC` and
+`share/timezone/Etc/UTC` as hard links to `UCT`. The extractor used by
+`postgresql_embedded` recreates directories, regular files and symbolic links,
+but skips hard-link members, so the installed runtime can resolve `UCT` while
+`UTC` is missing. Diesel's `PgConnection::establish` unconditionally runs
+`SET TIME ZONE 'UTC'`, and PostgreSQL rejects that with
+`invalid value for parameter "TimeZone": "UTC"` when the zone database lacks
+the zone; ambient `TZ` or `PGTZ` values cannot change that.
+`prepare-embedded-postgres` therefore installs the runtime once through the
+setup-only helper, using a scratch data directory so the fixtures keep their
+own cluster state and passwords, and
+`scripts/restore_postgres_timezone_aliases.py` copies `UCT` over the missing
+aliases before any fixture starts a server. The script is idempotent and fails
+loudly if a future archive changes the layout.
+
+The `feature-isolation` job in `.github/workflows/ci.yml` runs the same target
+and sets `TZDIR=/usr/share/zoneinfo`.
 
 The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
 `pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in
