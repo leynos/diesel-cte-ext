@@ -39,22 +39,29 @@ unification, should add `async` explicitly.
 
 ### Selecting a single backend
 
-Use `default-features = false` with the backend you need. PostgreSQL-only:
+Use `default-features = false` with the backend you need. The published 0.3.0
+release predates this selection: it still enables both backends through
+`diesel-async`, so a `version = "0.3"` requirement can resolve to the old
+behaviour. Until the first release that contains issue #204, depend on the
+repository and pin `rev` to the revision you validated; replace the Git source
+with a caret requirement on that release once it exists. PostgreSQL-only:
 
 ```toml
-[dependencies]
-diesel-cte-ext = { version = "0.3", default-features = false, features = [
-    "postgres",
-] }
+[dependencies.diesel-cte-ext]
+git = "https://github.com/leynos/diesel-cte-ext"
+branch = "main"
+default-features = false
+features = ["postgres"]
 ```
 
 SQLite-only:
 
 ```toml
-[dependencies]
-diesel-cte-ext = { version = "0.3", default-features = false, features = [
-    "sqlite",
-] }
+[dependencies.diesel-cte-ext]
+git = "https://github.com/leynos/diesel-cte-ext"
+branch = "main"
+default-features = false
+features = ["sqlite"]
 ```
 
 Add `"async"` to either list when the consumer also needs `diesel_async`

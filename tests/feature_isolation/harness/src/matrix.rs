@@ -12,6 +12,7 @@ use crate::{
         assert_package_absent, assert_package_present,
     },
     cargo::{CargoRunner, EnvReader},
+    manifest::Manifest,
     tree::{PackageTree, parse_package_tree},
 };
 
@@ -295,13 +296,21 @@ fn assert_both_backends_graph(
 }
 
 /// Asserts that the root manifest keeps both backends in its default set.
+///
+/// The assertion parses the `[features]` table rather than searching the file:
+/// a comment could contain the expected text, and an extra feature in the real
+/// list must fail even when the default backend pair is still present.
 fn assert_default_feature_list(root_manifest: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let manifest = std::fs::read_to_string(root_manifest)?;
-    if manifest.contains("default = [\"sqlite\", \"postgres\"]") {
+    let text = std::fs::read_to_string(root_manifest)?;
+    let defaults = Manifest::new(&text)
+        .default_features()
+        .map_err(|error| format!("{}: {error}", root_manifest.display()))?;
+    let expected = ["sqlite", "postgres"];
+    if defaults.iter().map(String::as_str).eq(expected) {
         return Ok(());
     }
     Err(format!(
-        "{} does not declare default = [\"sqlite\", \"postgres\"]",
+        "{} declares default = {defaults:?}, expected {expected:?}",
         root_manifest.display()
     )
     .into())

@@ -272,17 +272,19 @@ stack, so `cargo tree --edges normal` on the root package still unifies the
 dev-dependency features. The gate therefore builds downstream consumers.
 
 `tests/feature_isolation/` is a virtual workspace with its own `Cargo.lock` and
-five members: the four fixtures `postgres-sync`, `postgres-async`,
+six members: the five fixtures `defaults`, `postgres-sync`, `postgres-async`,
 `sqlite-sync`, and `sqlite-async`, plus the dependency-free `harness` package
 that drives them. Each fixture declares `diesel` (and, for async cases,
 `diesel-async`) without backend features, so the connection type must come from
-`diesel-cte-ext`'s feature wiring. The PostgreSQL fixtures use
-`pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
-cluster; the SQLite fixtures use an in-memory database. The workspace is
-excluded from `cargo package`, and its lockfile pins the fixtures' resolved
-versions: the embedded PostgreSQL stack and Diesel match the root lock, while
-some other transitive patch versions differ. Refresh it when a fixture manifest
-changes or the root package version changes.
+`diesel-cte-ext`'s feature wiring. The `defaults` fixture leaves
+`default-features` unset, so it checks the published default backend set with
+and without `async`. The PostgreSQL fixtures use `pg-embed-setup-unpriv` as a
+dev-dependency and run against the embedded cluster; the SQLite fixtures use an
+in-memory database. The workspace is excluded from `cargo package`, and its
+lockfile pins the fixtures' resolved versions: the embedded PostgreSQL stack
+and Diesel match the root lock, while some other transitive patch versions
+differ. Refresh it when a fixture manifest changes or the root package version
+changes.
 
 Run the gate with:
 
@@ -326,10 +328,28 @@ and sets `TZDIR=/usr/share/zoneinfo`.
 
 The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
 `pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in
-synchronous graphs. To verify the gate itself, temporarily restore the old
-`diesel-async` feature list and strong backend references; the PostgreSQL case
-must report `libsqlite3-sys` and the synchronous cases must report
-`diesel-async`. The feature contract and rejected alternatives are recorded in
+synchronous graphs.
+
+To verify the gate itself, temporarily restore the old `diesel-async` feature
+list and strong backend references in the root manifest, then run two separate
+controls. The matrix stops at the first failure, so one ordinary run cannot
+report both leaks:
+
+1. `make test-feature-isolation` must fail on the PostgreSQL case with
+   `fixture postgres-sync must not select libsqlite3-sys in its normal graph`.
+2. Run the following and confirm the synchronous SQLite graph contains
+   `diesel-async` with the async wrapper features. That is the synchronous leak
+   the first failure masks.
+
+   ```bash
+   cargo tree \
+     --manifest-path tests/feature_isolation/Cargo.toml \
+     -p sqlite-sync --edges normal --locked --offline \
+     --format '{p}|{f}'
+   ```
+
+Restore the manifest afterwards. The feature contract and rejected alternatives
+are recorded in
 [ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
 
 ## PostgreSQL test support

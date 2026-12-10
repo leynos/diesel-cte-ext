@@ -16,6 +16,8 @@ mod assertions;
 #[cfg(test)]
 mod cargo;
 #[cfg(test)]
+mod manifest;
+#[cfg(test)]
 mod matrix;
 #[cfg(test)]
 mod tree;
