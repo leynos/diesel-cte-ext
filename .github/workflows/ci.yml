@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
         with:
           install-mold: 'true'
       - name: Setup uv
@@ -57,7 +57,7 @@ jobs:
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
         with:
           version: "0.6.1"
       - name: Format
@@ -69,9 +69,9 @@ jobs:
       - name: Spelling
         run: make spelling
       - name: Install the Whitaker Dylint suite
-        uses: leynos/shared-actions/.github/actions/install-whitaker@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-whitaker@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
       - name: Install the YAML lint tools
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
       - name: Lint
         run: make lint
       - name: Workflow contract tests
@@ -92,7 +92,7 @@ jobs:
           RUSTFLAGS: -D warnings
           TZDIR: /usr/share/zoneinfo
           GITHUB_TOKEN: ${{ github.token }}
-        uses: leynos/shared-actions/.github/actions/generate-coverage@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
         with:
           output-path: lcov.info
           format: lcov
