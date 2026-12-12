@@ -126,7 +126,7 @@ def test_the_manifest_declares_the_rust_version() -> None:
 
 
 def test_dependabot_moves_the_toolchain_pin() -> None:
-    """A daily, grouped `rust-toolchain` entry covers the root pin."""
+    """A weekly Thursday, grouped `rust-toolchain` entry covers the root pin."""
     config = yaml.safe_load(DEPENDABOT_PATH.read_text(encoding="utf-8"))
     entries = [
         e for e in config["updates"] if e["package-ecosystem"] == "rust-toolchain"
@@ -135,10 +135,15 @@ def test_dependabot_moves_the_toolchain_pin() -> None:
     assert len(entries) == 1, config["updates"]
     entry = entries[0]
     assert entry["directory"] == "/", entry
-    assert entry["schedule"]["interval"] == "daily", entry
+    assert entry["schedule"] == {
+        "interval": "weekly",
+        "day": "thursday",
+        "time": "09:00",
+        "timezone": "Etc/UTC",
+    }, entry
     group = entry["groups"]["minor-and-patch"]
     assert group["patterns"] == ["*"], group
     assert sorted(group["update-types"]) == ["minor", "patch"], group
     assert entry["labels"] == ["dependencies", "rust-toolchain"], entry
     assert entry["open-pull-requests-limit"] == 5, entry
-    assert entry["cooldown"] == {"default-days": 7}, entry
+    assert "cooldown" not in entry, entry
