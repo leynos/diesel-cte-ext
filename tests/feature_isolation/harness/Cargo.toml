@@ -1,0 +1,10 @@
+[package]
+name = "feature-isolation-harness"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The library is empty outside its test target; the crate exists to drive the
+# fixture matrix without pulling the root package's dev-dependencies.
+[lib]
+path = "src/lib.rs"

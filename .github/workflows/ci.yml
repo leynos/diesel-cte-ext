@@ -36,6 +36,55 @@ jobs:
           fi
           rustup toolchain install "${msrv}" --profile minimal --no-self-update
           cargo "+${msrv}" check --lib --locked --all-features
+  # The downstream fixtures prove that selecting one backend does not pull in
+  # the other, and that `diesel-async` appears only when `async` is selected.
+  # They are a separate workspace with their own lockfile, so this job exists
+  # rather than folding them into `make test`.
+  feature-isolation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          install-mold: 'true'
+      - name: Install tzdata for embedded PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tzdata
+      - name: Test feature isolation
+        env:
+          RUSTFLAGS: -D warnings
+          # The Make target pins the embedded PostgreSQL version and restores
+          # the timezone aliases its archive's hard-link members lose. TZDIR
+          # points the bootstrap at the installed tzdata.
+          TZDIR: /usr/share/zoneinfo
+        run: make test-feature-isolation
+      - name: Diagnose embedded PostgreSQL
+        if: failure()
+        run: |
+          set -u
+          echo '=== environment ==='
+          env | grep -E '^(TZ|TZDIR|PG)' | sort || true
+          echo '=== runtime timezone directories ==='
+          find target/pg-embed-runs -maxdepth 5 -type d -name timezone -print 2>/dev/null || true
+          find target/pg-embed-runs -maxdepth 5 -type d -name timezone \
+            -exec ls -la {} \; 2>/dev/null || true
+          find target/pg-embed-runs -maxdepth 5 -type d -name timezone \
+            -exec ls -l {}/UTC {}/Etc/UTC \; 2>&1 || true
+          echo '=== postgresql.conf timezone ==='
+          find target/pg-embed-runs -name postgresql.conf \
+            -exec sh -c 'echo "== $1"; grep -nE "^[[:space:]]*timezone" "$1" || true' _ {} \; \
+            2>/dev/null || true
+          echo '=== PostgreSQL logs ==='
+          find target/pg-embed-runs -name '*.log' \
+            -exec sh -c 'echo "== $1"; tail -80 "$1" || true' _ {} \; 2>/dev/null || true
   build-test:
     runs-on: ubuntu-latest
     permissions:

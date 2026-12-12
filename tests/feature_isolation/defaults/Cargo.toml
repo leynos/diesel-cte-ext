@@ -1,0 +1,17 @@
+[package]
+name = "defaults"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# The package's own default case enables no extra features. `async` adds the
+# crate's async layer while retaining the published default backends.
+async = ["diesel-cte-ext/async", "dep:diesel-async", "dep:tokio"]
+
+[dependencies]
+# No `default-features` override: this fixture must exercise the crate defaults.
+diesel = { version = "2", default-features = false }
+diesel-async = { version = "0.9", default-features = false, optional = true }
+diesel-cte-ext = { path = "../../.." }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"], optional = true }

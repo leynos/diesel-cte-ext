@@ -17,6 +17,19 @@
   with the `msrv` job. This is the library's minimum supported Rust version and
   is separate from the contributor toolchain pinned in `rust-toolchain.toml`.
 
+### Changed
+
+- Make the `postgres` and `sqlite` features independently selectable. Neither
+  backend feature activates the optional `diesel-async` dependency or the other
+  backend, so PostgreSQL-only consumers can use
+  `default-features = false, features = ["postgres"]` without compiling SQLite
+  or the async stack. `async` is now the only feature that adds `diesel-async`
+  (the implicit `diesel-async` feature is gone), and it enables only the
+  selected backend. Consumers that previously relied on Cargo feature
+  unification to obtain `diesel-async` or the other backend should declare the
+  `async` or backend feature explicitly
+  ([#204](https://github.com/leynos/diesel-cte-ext/issues/204)).
+
 ## [0.1.2] - 2026-07-21
 
 ### Changed

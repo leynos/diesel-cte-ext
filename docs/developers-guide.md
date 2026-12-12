@@ -263,6 +263,75 @@ macro rejects the table definition before this crate reaches its `ColumnNames`
 boundary. Keep that feature in `[dev-dependencies]` only, so production feature
 selection remains unchanged.
 
+## Feature isolation gate
+
+The `postgres` and `sqlite` features must stay independently selectable, and
+`diesel-async` must appear only when `async` is selected. The root package
+cannot prove this: its `[dev-dependencies]` enable both backends and the async
+stack, so `cargo tree --edges normal` on the root package still unifies the
+dev-dependency features. The gate therefore builds downstream consumers.
+
+`tests/feature_isolation/` is a virtual workspace with its own `Cargo.lock` and
+five members: the four fixtures `postgres-sync`, `postgres-async`,
+`sqlite-sync`, and `sqlite-async`, plus the dependency-free `harness` package
+that drives them. Each fixture declares `diesel` (and, for async cases,
+`diesel-async`) without backend features, so the connection type must come from
+`diesel-cte-ext`'s feature wiring. The PostgreSQL fixtures use
+`pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
+cluster; the SQLite fixtures use an in-memory database. The workspace is
+excluded from `cargo package`, and its lockfile pins the fixtures' resolved
+versions: the embedded PostgreSQL stack and Diesel match the root lock, while
+some other transitive patch versions differ. Refresh it when a fixture manifest
+changes or the root package version changes.
+
+Run the gate with:
+
+```bash
+make test-feature-isolation
+```
+
+The target first runs `prepare-feature-isolation`, which builds the locked
+`pg_worker` helper and the setup-only `pg_embedded_setup_unpriv` helper,
+fetches the fixture workspace, prepares the pinned PostgreSQL runtime, and
+builds every fixture test target with `cargo test --workspace --no-run`,
+mirroring `prepare-nested-builds`. The matrix then runs the ignored test in
+`tests/feature_isolation/harness/src/matrix.rs` and reuses those artefacts. For
+each single-backend fixture the harness runs `cargo check --lib` (compile-time
+isolation), `cargo tree --edges normal` (the normal dependency graph), and
+`cargo test --lib` (a recursive CTE through the selected connection type). It
+also checks the default and default-plus-async graphs, the combined
+default-backend graph by enabling the fixtures' `both` feature, and compiles
+the root library with no features and with `async` alone. Cargo commands run
+offline against `target/feature-isolation` after the fetch, and the standard
+`RUSTFLAGS` composition applies. The target pins the embedded PostgreSQL
+runtime with `PG_EMBED_VERSION_REQ=18.6.1` and runs the server with `TZ=UCT`.
+
+The upstream PostgreSQL archive stores `share/timezone/UTC` and
+`share/timezone/Etc/UTC` as hard links to `UCT`. The extractor used by
+`postgresql_embedded` recreates directories, regular files and symbolic links,
+but skips hard-link members, so the installed runtime can resolve `UCT` while
+`UTC` is missing. Diesel's `PgConnection::establish` unconditionally runs
+`SET TIME ZONE 'UTC'`, and PostgreSQL rejects that with
+`invalid value for parameter "TimeZone": "UTC"` when the zone database lacks
+the zone; ambient `TZ` or `PGTZ` values cannot change that.
+`prepare-embedded-postgres` therefore installs the runtime once through the
+setup-only helper, using a scratch data directory so the fixtures keep their
+own cluster state and passwords, and
+`scripts/restore_postgres_timezone_aliases.py` copies `UCT` over the missing
+aliases before any fixture starts a server. The script is idempotent and fails
+loudly if a future archive changes the layout.
+
+The `feature-isolation` job in `.github/workflows/ci.yml` runs the same target
+and sets `TZDIR=/usr/share/zoneinfo`.
+
+The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
+`pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in
+synchronous graphs. To verify the gate itself, temporarily restore the old
+`diesel-async` feature list and strong backend references; the PostgreSQL case
+must report `libsqlite3-sys` and the synchronous cases must report
+`diesel-async`. The feature contract and rejected alternatives are recorded in
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
+
 ## PostgreSQL test support
 
 This crate uses `pg-embed-setup-unpriv` for PostgreSQL-backed integration tests

@@ -1,6 +1,7 @@
-.PHONY: help all clean test build release lint typecheck fmt check-fmt markdownlint \
-	nixie fetch-locked prepare-pg-worker prepare-nested-builds spelling \
-	test-prepare-pg-worker test-workflow-contracts interrogate
+.PHONY: help all clean test test-feature-isolation prepare-feature-isolation \
+	build release lint typecheck fmt check-fmt markdownlint nixie \
+	fetch-locked prepare-pg-worker prepare-embedded-postgres prepare-nested-builds \
+	spelling test-prepare-pg-worker test-workflow-contracts interrogate
 
 
 TARGET ?= libdiesel-cte-ext.rlib
@@ -56,6 +57,9 @@ TYPOS_CONFIG_BUILDER = uv tool run --python 3.14 --from \
 	typos-config-builder
 PG_WORKER_PATH ?= $(CURDIR)/target/pg_worker
 PG_WORKER_PROFILE ?= dev
+PG_EMBED_SETUP_PATH ?= $(CURDIR)/target/pg_embedded_setup_unpriv
+PG_EMBED_VERSION_REQ ?= =18.6.1
+PG_TIMEZONE_ALIASES ?= python3 scripts/restore_postgres_timezone_aliases.py
 PG_WORKER_DEBUG_PROFILES := dev test
 PG_WORKER_RELEASE_PROFILES := release bench
 PG_WORKER_IS_DEBUG_PROFILE = $(filter $(PG_WORKER_DEBUG_PROFILES),$(PG_WORKER_PROFILE))
@@ -68,6 +72,7 @@ endif
 PG_EMBED_BASE ?= $(CURDIR)/target/pg-embed-runs/$(PG_EMBED_RUN_ID)
 PG_RUNTIME_DIR ?= $(PG_EMBED_BASE)/runtime
 PG_DATA_DIR ?= $(PG_EMBED_BASE)/data
+FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 
 # The development build standard (concordat rule `rust-build-defaults`):
 # the mold linker on Linux. The pin is stable, so the nightly-only parallel
@@ -81,7 +86,7 @@ STANDARD_RUSTFLAGS := $(if $(filter Linux,$(BUILD_HOST_OS)),-Clink-arg=-fuse-ld=
 build: target/debug/$(TARGET) ## Build debug binary
 release: target/release/$(TARGET) ## Build release binary
 
-all: check-fmt lint test test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
+all: check-fmt lint test test-feature-isolation test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
 
 clean: ## Remove build artifacts
 	$(CARGO) clean
@@ -101,6 +106,19 @@ test: prepare-pg-worker prepare-nested-builds ## Run tests with warnings treated
 	chmod 1777 "$(PG_EMBED_BASE)"
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(TEST_FLAGS) $(BUILD_JOBS)
 
+prepare-feature-isolation: prepare-pg-worker prepare-embedded-postgres ## Build the fixture test targets before the matrix runs
+	# The fixtures are a separate workspace with their own lockfile, so fetch it
+	# before the nested offline Cargo commands. Building every fixture target
+	# here warms the matrix, mirroring `prepare-nested-builds` for trybuild.
+	$(CARGO) fetch --locked --manifest-path "$(FEATURE_ISOLATION_MANIFEST)"
+	CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --workspace --no-run --locked --offline
+
+test-feature-isolation: prepare-feature-isolation ## Prove backend and async features stay independently selectable downstream
+	mkdir -p "$(PG_EMBED_BASE)"
+	chmod 1777 "$(PG_EMBED_BASE)"
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --ignored
+
 prepare-pg-worker: fetch-locked ## Build the locked pg_worker helper used by PostgreSQL tests
 	mkdir -p "$(dir $(PG_WORKER_PATH))"
 	set -e; \
@@ -111,6 +129,28 @@ prepare-pg-worker: fetch-locked ## Build the locked pg_worker helper used by Pos
 	test -n "$$manifest_path" && \
 	RUSTFLAGS="$(if $(PG_WORKER_IS_RELEASE_PROFILE),$${RUSTFLAGS-},$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS))" $(CARGO) build --locked --manifest-path "$$manifest_path" --bin pg_worker --profile "$(PG_WORKER_PROFILE)" --target-dir "$(CURDIR)/target" $(BUILD_JOBS) && \
 	install -m 0755 "$(CURDIR)/target/$(PG_WORKER_BUILD_DIR)/pg_worker" "$(PG_WORKER_PATH)"
+
+# The embedded PostgreSQL archive stores `UTC` and `Etc/UTC` as hard links to
+# `UCT`, and the extractor behind `postgresql_embedded` skips hard-link
+# members. Diesel's `PgConnection::establish` runs `SET TIME ZONE 'UTC'`, so a
+# runtime without that zone rejects every fixture connection. Install the
+# pinned runtime once with the setup-only helper, using a scratch data
+# directory so the fixtures keep their own cluster state and passwords, then
+# restore the dropped aliases before any fixture starts a server.
+prepare-embedded-postgres: prepare-pg-worker ## Install the pinned PostgreSQL runtime and restore its dropped timezone aliases
+	mkdir -p "$(PG_EMBED_BASE)"
+	chmod 1777 "$(PG_EMBED_BASE)"
+	set -e; \
+	manifest_path="$$( \
+		$(CARGO) metadata --format-version 1 --locked | \
+		jq -r 'first(.packages[] | select(.name == "pg-embed-setup-unpriv") | .manifest_path)' \
+	)" && \
+	test -n "$$manifest_path" && \
+	RUSTFLAGS="$(if $(PG_WORKER_IS_RELEASE_PROFILE),$${RUSTFLAGS-},$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS))" $(CARGO) build --locked --manifest-path "$$manifest_path" --bin pg_embedded_setup_unpriv --profile "$(PG_WORKER_PROFILE)" --target-dir "$(CURDIR)/target" $(BUILD_JOBS) && \
+	install -m 0755 "$(CURDIR)/target/$(PG_WORKER_BUILD_DIR)/pg_embedded_setup_unpriv" "$(PG_EMBED_SETUP_PATH)"
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_EMBED_BASE)/setup-data" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" "$(PG_EMBED_SETUP_PATH)"
+	$(PG_TIMEZONE_ALIASES) "$(PG_RUNTIME_DIR)"
+	rm -rf "$(PG_EMBED_BASE)/setup-data"
 
 test-prepare-pg-worker: ## Test pg_worker profile mapping and fail-fast setup
 	bash tests/prepare_pg_worker_makefile.sh
@@ -158,11 +198,13 @@ typecheck: ## Type-check every target with all features enabled
 
 fmt: ## Format Rust and Markdown sources
 	$(CARGO) fmt --all
+	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all
 	$(MDTABLEFIX) --in-place $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	$(MDLINT) --fix "**/*.md"
 
 check-fmt: ## Verify formatting
 	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all -- --check
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
 markdownlint: spelling ## Lint Markdown files and enforce repository spelling
