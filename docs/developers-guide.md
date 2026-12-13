@@ -337,16 +337,26 @@ report both leaks:
 
 1. `make test-feature-isolation` must fail on the PostgreSQL case with
    `fixture postgres-sync must not select libsqlite3-sys in its normal graph`.
-2. Run the following and confirm the synchronous SQLite graph contains
-   `diesel-async` with the async wrapper features. That is the synchronous leak
-   the first failure masks.
+2. Run the harness's targeted negative controls, which exercise the same
+   `assert_async_state` assertion the matrix uses:
 
    ```bash
-   cargo tree \
-     --manifest-path tests/feature_isolation/Cargo.toml \
-     -p sqlite-sync --edges normal --locked --offline \
-     --format '{p}|{f}'
+   CARGO_TARGET_DIR=target/feature-isolation/harness \
+     cargo test --manifest-path tests/feature_isolation/Cargo.toml \
+     -p feature-isolation-harness --lib --locked --offline \
+     assertions::tests
    ```
+
+   `synchronous_graph_is_rejected_when_it_contains_diesel_async` feeds the old
+   manifest's synchronous graph, with `diesel-async` carrying
+   `async-connection-wrapper`, `postgres`, `sqlite`, `sync-connection-wrapper`,
+   `tokio`, and `tokio-postgres`, into the assertion and requires it to fail
+   with
+   `sqlite-sync is synchronous but the normal graph contains diesel-async`.
+   That is the leak the first failure masks. The other three cases prove the
+   assertion still accepts a clean synchronous graph, rejects an async fixture
+   without `diesel-async`, and rejects an async fixture with the wrong backend,
+   so it cannot pass vacuously.
 
 Restore the manifest afterwards. The feature contract and rejected alternatives
 are recorded in

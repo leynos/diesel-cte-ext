@@ -43,13 +43,14 @@ Use `default-features = false` with the backend you need. The published 0.3.0
 release predates this selection: it still enables both backends through
 `diesel-async`, so a `version = "0.3"` requirement can resolve to the old
 behaviour. Until the first release that contains issue #204, depend on the
-repository and pin `rev` to the revision you validated; replace the Git source
-with a caret requirement on that release once it exists. PostgreSQL-only:
+repository and pin `rev` to the revision you validated, as the examples below
+do with this pull request's head; replace the Git source with a caret
+requirement on that release once it exists. PostgreSQL-only:
 
 ```toml
 [dependencies.diesel-cte-ext]
 git = "https://github.com/leynos/diesel-cte-ext"
-branch = "main"
+rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
 default-features = false
 features = ["postgres"]
 ```
@@ -59,7 +60,7 @@ SQLite-only:
 ```toml
 [dependencies.diesel-cte-ext]
 git = "https://github.com/leynos/diesel-cte-ext"
-branch = "main"
+rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
 default-features = false
 features = ["sqlite"]
 ```

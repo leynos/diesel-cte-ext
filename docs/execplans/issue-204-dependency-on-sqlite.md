@@ -25,11 +25,16 @@ optional dependency even when the consumer never asked for `async`.
 After this change, a downstream crate can write:
 
 ```toml
-[dependencies]
-diesel-cte-ext = { version = "0.3", default-features = false, features = [
-    "postgres",
-] }
+[dependencies.diesel-cte-ext]
+git = "https://github.com/leynos/diesel-cte-ext"
+rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+default-features = false
+features = ["postgres"]
 ```
+
+(The published 0.3.0 predates this wiring, so a caret requirement on it would
+resolve to the old behaviour; the examples pin the revision this plan was
+delivered from.)
 
 and get a PostgreSQL-only normal dependency graph: no `libsqlite3-sys`, no
 `diesel-async`, and no Tokio stack. Adding `"async"` to the feature list
@@ -365,16 +370,21 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   fixtures keep their own cluster state and randomly generated passwords, and
   the repair script is idempotent with a failing exit when the archive layout
   changes. Date/Author: 2026-12-09, implementation agent.
-- D19. Decision: record and accept the code-budget overrun instead of splitting
-  the change. Rationale: the final diff changes 1,294 net Rust and Python lines
-  against the 900-line tolerance in "Tolerances". The acceptance criteria
-  require five downstream fixtures, the dependency-free harness, the CI gate,
-  and the embedded-runtime repair. Root-level tests cannot substitute because
+- D19. Decision: record and accept the code and documentation budget overruns
+  instead of splitting the change. Rationale: the final `git diff --numstat`
+  against the comparison base changes 1,589 net Rust and Python lines against
+  the 900-line code tolerance, and 272 net Markdown lines outside this ExecPlan
+  against the 250-line documentation tolerance; configuration is 225 net lines,
+  within its 250-line tolerance. The acceptance criteria require five
+  downstream fixtures, the dependency-free harness, the CI gate, and the
+  embedded-runtime repair. Root-level tests cannot substitute because
   dev-dependency features unify and conceal the leak. The fixtures and harness
   are test-only, excluded from the published package, and the harness is split
-  across small modules. Disposition: accepted by the implementation agent
-  within the approved scope; no further code threshold is claimed. Date/Author:
-  2026-12-10, implementation agent.
+  across small modules. The documentation overrun is the ADR, changelog, and
+  guide material the acceptance criteria request. Disposition: accepted by the
+  implementation agent within the approved scope; no further threshold is
+  claimed. Date/Author: 2026-12-10, implementation agent; revised 2026-12-13
+  with the base-to-head counts.
 
 ## Outcomes & retrospective
 
@@ -593,10 +603,14 @@ alone).
   `tests/feature_isolation/harness/src/matrix.rs` and
   `tests/feature_isolation/Cargo.toml`. Evidence: `make test-feature-isolation`
   exits zero; the negative control (temporarily restoring the old manifest)
-  fails with `libsqlite3-sys` in the PostgreSQL case and `diesel-async` in the
-  synchronous case. Non-vacuity: the old manifest is the seeded fault; the
-  harness names the failing package and forbidden package in its failure
-  message, so a wrong assertion cannot pass by finding nothing.
+  fails with `libsqlite3-sys` in the PostgreSQL case, and the harness's
+  `assertions::tests` negative controls fail with
+  `sqlite-sync is synchronous but the normal graph contains diesel-async` when
+  fed the old synchronous graph. Non-vacuity: the old manifest is the seeded
+  fault; the harness names the failing package and forbidden package in its
+  failure message, and the three companion controls show the assertion accepts
+  a clean graph and rejects the two other malformed graphs, so a wrong
+  assertion cannot pass by finding nothing.
 - Obligation: `INV-combined`, `INV-library-modes`.
   Method: `cargo tree --edges normal` for the fixtures with their `both`
   feature, plus `cargo check --lib` for the root manifest with

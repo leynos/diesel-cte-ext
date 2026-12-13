@@ -159,3 +159,109 @@ fn assert_backend_features(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    //! Negative controls for the graph assertions.
+    //!
+    //! The matrix stops at its first failure, so its PostgreSQL case masks the
+    //! synchronous leak. These tests exercise the same assertion directly with
+    //! the old manifest's synchronous graph, proving it rejects `diesel-async`
+    //! rather than passing vacuously.
+
+    use super::*;
+
+    /// A fixture name for the synthetic cases.
+    struct Probe;
+
+    impl FixtureName for Probe {
+        fn name(&self) -> &'static str {
+            "sqlite-sync"
+        }
+    }
+
+    /// Builds a package tree from `(package, features)` pairs.
+    fn tree(entries: &[(&str, &[&str])]) -> PackageTree {
+        entries
+            .iter()
+            .map(|(package, features)| {
+                (
+                    (*package).to_owned(),
+                    features
+                        .iter()
+                        .map(|feature| (*feature).to_owned())
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// The old manifest's synchronous graph: `diesel-async` arrives with the
+    /// wrapper and Tokio features even though the fixture selects no `async`.
+    fn leaked_sync_tree() -> PackageTree {
+        tree(&[
+            ("diesel-cte-ext", &[]),
+            ("diesel", &["sqlite"]),
+            (
+                "diesel-async",
+                &[
+                    "async-connection-wrapper",
+                    "postgres",
+                    "sqlite",
+                    "sync-connection-wrapper",
+                    "tokio",
+                    "tokio-postgres",
+                ],
+            ),
+        ])
+    }
+
+    #[test]
+    fn synchronous_graph_is_rejected_when_it_contains_diesel_async() {
+        let error = assert_async_state(&Probe, &leaked_sync_tree(), false, &["sqlite"])
+            .expect_err("a synchronous graph containing diesel-async must fail");
+        let message = error.to_string();
+        assert!(
+            message.contains("sqlite-sync is synchronous") && message.contains("diesel-async"),
+            "unexpected error: {message}"
+        );
+    }
+
+    #[test]
+    fn synchronous_graph_without_diesel_async_is_accepted() {
+        let clean = tree(&[("diesel-cte-ext", &[]), ("diesel", &["sqlite"])]);
+        assert_async_state(&Probe, &clean, false, &["sqlite"])
+            .expect("a synchronous graph without diesel-async must pass");
+    }
+
+    #[test]
+    fn async_graph_missing_diesel_async_is_rejected() {
+        let clean = tree(&[("diesel-cte-ext", &[]), ("diesel", &["postgres"])]);
+        let error = assert_async_state(&Probe, &clean, true, &["postgres"])
+            .expect_err("an async fixture without diesel-async must fail");
+        assert!(
+            error.to_string().contains("diesel-async is absent"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn async_graph_with_the_wrong_backend_is_rejected() {
+        let wrong = tree(&[
+            ("diesel-cte-ext", &[]),
+            ("diesel", &["postgres"]),
+            (
+                "diesel-async",
+                &["async-connection-wrapper", "postgres", "tokio"],
+            ),
+        ]);
+        let error = assert_async_state(&Probe, &wrong, true, &["sqlite"])
+            .expect_err("an async fixture with the wrong backend must fail");
+        assert!(
+            error
+                .to_string()
+                .contains("backend postgres is true, expected false"),
+            "unexpected error: {error}"
+        );
+    }
+}
