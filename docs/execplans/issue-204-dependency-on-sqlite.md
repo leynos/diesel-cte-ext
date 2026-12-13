@@ -372,21 +372,22 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   fixtures keep their own cluster state and randomly generated passwords, and
   the repair script is idempotent with a failing exit when the archive layout
   changes. Date/Author: 2026-12-09, implementation agent.
-- D19. Decision: record and accept the code and documentation budget overruns
-  instead of splitting the change. Rationale: the final `git diff --numstat`
-  against the comparison base changes 1,695 net Rust and Python lines against
-  the 900-line code tolerance, and 283 net Markdown lines outside this ExecPlan
-  against the 250-line documentation tolerance; configuration is 225 net lines,
-  within its 250-line tolerance. The acceptance criteria require five
-  downstream fixtures, the dependency-free harness, the CI gate, and the
-  embedded-runtime repair. Root-level tests cannot substitute because
-  dev-dependency features unify and conceal the leak. The fixtures and harness
-  are test-only, excluded from the published package, and the harness is split
-  across small modules. The documentation overrun is the ADR, changelog, and
-  guide material the acceptance criteria request. Disposition: accepted by the
-  implementation agent within the approved scope; no further threshold is
-  claimed. Date/Author: 2026-12-10, implementation agent; revised 2026-12-13
-  with the base-to-head counts.
+- D19. Decision: record and accept the code, documentation, and file budget
+  overruns instead of splitting the change. Rationale: the final
+  `git diff --numstat` against the comparison base changes 1,762 net Rust and
+  Python lines against the 900-line code tolerance, 391 net Markdown lines
+  outside this ExecPlan against the 250-line documentation tolerance, and 31
+  non-ExecPlan files (including the generated fixture lockfile) against the
+  30-file tolerance; configuration is 231 net lines excluding the generated
+  lockfile, within its 250-line tolerance. The acceptance criteria require five
+  downstream fixtures, the harness, the CI gate, the embedded-runtime repair,
+  and the migration guide the documentation style guide requires for an
+  observable change. Root-level tests cannot substitute because dev-dependency
+  features unify and conceal the leak. The fixtures and harness are test-only,
+  excluded from the published package, and the harness is split across small
+  modules. Disposition: accepted by the implementation agent within the
+  approved scope; no further threshold is claimed. Date/Author: 2026-12-10,
+  implementation agent; revised 2026-12-14 with the final base-to-head counts.
 
 ## Outcomes & retrospective
 

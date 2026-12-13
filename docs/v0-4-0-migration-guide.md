@@ -98,8 +98,10 @@ The declared Rust 1.86 minimum supported Rust version does not move.
 
 - **Error:** `error[E0433]: failed to resolve: use of undeclared crate or
   module 'diesel_async'`
-  - **Fix:** Add `async` to the `diesel-cte-ext` features; the optional
-    dependency is no longer activated by a backend feature.
+  - **Fix:** Enabling `diesel-cte-ext`'s `async` feature does not make
+    `diesel_async` importable by itself; it activates the dependency for the
+    crate's own async implementations. Declare `diesel-async` as a direct
+    dependency in your manifest and keep `async` enabled on `diesel-cte-ext`.
 - **Error:** `error: package 'diesel-cte-ext' does not have the feature
   'diesel-async'`
   - **Fix:** Replace `diesel-async` with `async` in the feature list.
