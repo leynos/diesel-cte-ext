@@ -44,8 +44,8 @@ release predates this selection: it still enables both backends through
 `diesel-async`, so a `version = "0.3"` requirement can resolve to the old
 behaviour. Until the first release that contains issue #204, depend on the
 repository and pin `rev` to the revision you validated, as the examples below
-do with this pull request's head; replace the Git source with a caret
-requirement on that release once it exists. PostgreSQL-only:
+do; replace the Git source with a caret requirement on that release once it
+exists. PostgreSQL-only:
 
 ```toml
 [dependencies.diesel-cte-ext]
