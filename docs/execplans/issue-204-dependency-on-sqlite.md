@@ -107,9 +107,11 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   existing `prepare-pg-worker` and run each PostgreSQL fixture sequentially
   with its own runtime and data directory under `target/`.
 - Risk: a fixture lockfile drifts from the root lockfile and tests an older
-  Diesel. Severity: low. Likelihood: medium. Mitigation: document that the
-  fixture lockfile mirrors the root versions and refresh it with the root
-  dependency bump when the feature contract changes.
+  Diesel. Severity: low. Likelihood: medium. Mitigation: the root and fixture
+  lockfiles agree on Diesel and the embedded PostgreSQL stack but differ in
+  some transitive patch versions (`diesel_derives`, `libsqlite3-sys`), so
+  refresh the fixture lockfile with the root dependency bump and re-run the
+  matrix when the feature contract changes.
 - Risk: `async` alone (no backend) could be an unsupported combination.
   Severity: low. Likelihood: low. Mitigation: do not claim support for it in
   documentation; the verified matrix is each backend with and without async.
@@ -372,8 +374,8 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   changes. Date/Author: 2026-12-09, implementation agent.
 - D19. Decision: record and accept the code and documentation budget overruns
   instead of splitting the change. Rationale: the final `git diff --numstat`
-  against the comparison base changes 1,589 net Rust and Python lines against
-  the 900-line code tolerance, and 272 net Markdown lines outside this ExecPlan
+  against the comparison base changes 1,695 net Rust and Python lines against
+  the 900-line code tolerance, and 283 net Markdown lines outside this ExecPlan
   against the 250-line documentation tolerance; configuration is 225 net lines,
   within its 250-line tolerance. The acceptance criteria require five
   downstream fixtures, the dependency-free harness, the CI gate, and the
@@ -455,7 +457,8 @@ repository. The two completed ExecPlans under `docs/execplans/` cover a
 `pg-embed-setup-unpriv` adoption and upgrade, which are much larger dependency
 changes, so they do not provide comparable budgets. The estimates above cover a
 manifest change, four small fixture crates, one integration harness, Makefile
-and CI wiring, and guide updates. No budget increases have occurred yet.
+and CI wiring, and guide updates. The file budget has since increased from 20
+to 30 (D6, D12), and D19 records the code and documentation overruns.
 
 Signposts: `docs/users-guide.md` documents the feature flags;
 `docs/developers-guide.md` documents build and test policy;

@@ -28,7 +28,8 @@
   selected backend. Consumers that previously relied on Cargo feature
   unification to obtain `diesel-async` or the other backend should declare the
   `async` or backend feature explicitly
-  ([#204](https://github.com/leynos/diesel-cte-ext/issues/204)).
+  ([#204](https://github.com/leynos/diesel-cte-ext/issues/204)). See the
+  [migration guide](docs/v0-4-0-migration-guide.md).
 
 ## [0.1.2] - 2026-07-21
 

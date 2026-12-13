@@ -214,6 +214,8 @@ fn parse_quoted(
 mod tests {
     //! Parser tests for the manifest feature table.
 
+    use proptest::prelude::*;
+
     use super::*;
 
     /// A manifest whose real default list differs from a comment's text.
@@ -280,5 +282,70 @@ mod tests {
             error.contains("unexpected '7'"),
             "unexpected error: {error}"
         );
+    }
+
+    /// Renders a feature list with the given layout choices.
+    fn render(features: &[String], sep: &str, lead: &str, trailing_comma: bool) -> String {
+        let mut body = features
+            .iter()
+            .map(|feature| format!("\"{feature}\""))
+            .collect::<Vec<_>>()
+            .join(sep);
+        // A trailing comma after an empty body would render `[,]`, which is
+        // not valid TOML, so only a non-empty list may carry one.
+        if trailing_comma && !features.is_empty() {
+            body.push(',');
+        }
+        format!("[features]\ndefault = [{lead}{body}{lead}]\n")
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// Any generated list survives rendering and parsing with arbitrary
+        /// whitespace, separators, and optional trailing commas.
+        #[test]
+        fn round_trips_generated_lists(
+            features in prop::collection::vec("[a-z_][a-z0-9_-]{0,12}", 0..8),
+            sep in prop::sample::select(vec![",", ", ", ",\n    "]),
+            lead in prop::sample::select(vec!["", " ", "\n    "]),
+            trailing_comma in any::<bool>(),
+        ) {
+            // A duplicate would be a different list after parsing only if the
+            // parser silently merged entries, so generate a set-like list.
+            let mut unique = features;
+            unique.sort();
+            unique.dedup();
+            let text = render(&unique, sep, lead, trailing_comma);
+            prop_assert_eq!(
+                Manifest::new(&text).default_features(),
+                Ok(unique),
+                "rendered: {:?}",
+                text
+            );
+        }
+
+        /// A trailing comment, including one that names the expected list,
+        /// never changes the parsed value.
+        #[test]
+        fn comments_are_ignored(
+            features in prop::collection::vec("[a-z_][a-z0-9_-]{0,12}", 0..6),
+            comment in ".*",
+        ) {
+            let mut unique = features;
+            unique.sort();
+            unique.dedup();
+            let base = render(&unique, ", ", "", false);
+            let commented = base.replace(
+                "default = [",
+                &format!("default = [ # {comment}\n"),
+            );
+            prop_assert_eq!(
+                Manifest::new(&commented).default_features(),
+                Ok(unique),
+                "rendered: {:?}",
+                commented
+            );
+        }
     }
 }

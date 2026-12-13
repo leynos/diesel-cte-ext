@@ -66,8 +66,10 @@ features = ["sqlite"]
 ```
 
 Add `"async"` to either list when the consumer also needs `diesel_async`
-connections for that backend. The rationale and rejected alternatives are
-recorded in [ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
+connections for that backend. Consumers upgrading from 0.3.0 should follow the
+[migration guide](v0-4-0-migration-guide.md). The rationale and rejected
+alternatives are recorded in
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
 
 ## Minimum supported Rust version
 
