@@ -374,7 +374,7 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   changes. Date/Author: 2026-12-09, implementation agent.
 - D19. Decision: record and accept the code, documentation, and file budget
   overruns instead of splitting the change. Rationale: the final
-  `git diff --numstat` against the comparison base changes 2,000 net Rust,
+  `git diff --numstat` against the comparison base changes 2,028 net Rust,
   Python, and shell lines against the 900-line code tolerance, 396 net Markdown
   lines outside this ExecPlan against the 250-line documentation tolerance, and
   33 non-ExecPlan files (including the generated fixture lockfile) against the
