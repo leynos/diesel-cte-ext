@@ -297,10 +297,12 @@ The target first runs `prepare-feature-isolation`, which builds the locked
 `pg_worker` helper and the setup-only `pg_embedded_setup_unpriv` helper,
 fetches the fixture workspace, prepares the pinned PostgreSQL runtime, and
 builds every fixture test target with `cargo test --workspace --no-run`,
-mirroring `prepare-nested-builds`. The matrix then runs the ignored test in
-`tests/feature_isolation/harness/src/matrix.rs` and reuses those artefacts. For
-each single-backend fixture the harness runs `cargo check --lib` (compile-time
-isolation), `cargo tree --edges normal` (the normal dependency graph), and
+mirroring `prepare-nested-builds`. It then runs the harness once with
+`--include-ignored`, so the parser and assertion unit tests and the ignored
+matrix test in `tests/feature_isolation/harness/src/matrix.rs` share one build
+and one environment, reusing those artefacts. For each single-backend fixture
+the harness runs `cargo check --lib` (compile-time isolation),
+`cargo tree --edges normal` (the normal dependency graph), and
 `cargo test --lib` (a recursive CTE through the selected connection type). It
 also checks the default and default-plus-async graphs, the combined
 default-backend graph by enabling the fixtures' `both` feature, and compiles

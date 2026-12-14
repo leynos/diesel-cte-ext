@@ -116,8 +116,7 @@ prepare-feature-isolation: prepare-pg-worker prepare-embedded-postgres ## Build 
 test-feature-isolation: prepare-feature-isolation ## Prove backend and async features stay independently selectable downstream
 	mkdir -p "$(PG_EMBED_BASE)"
 	chmod 1777 "$(PG_EMBED_BASE)"
-	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline
-	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --ignored
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --include-ignored
 
 prepare-pg-worker: fetch-locked ## Build the locked pg_worker helper used by PostgreSQL tests
 	mkdir -p "$(dir $(PG_WORKER_PATH))"
@@ -140,20 +139,11 @@ prepare-pg-worker: fetch-locked ## Build the locked pg_worker helper used by Pos
 prepare-embedded-postgres: prepare-pg-worker ## Install the pinned PostgreSQL runtime and restore its dropped timezone aliases
 	mkdir -p "$(PG_EMBED_BASE)"
 	chmod 1777 "$(PG_EMBED_BASE)"
-	set -e; \
-	manifest_path="$$( \
-		$(CARGO) metadata --format-version 1 --locked | \
-		jq -r 'first(.packages[] | select(.name == "pg-embed-setup-unpriv") | .manifest_path)' \
-	)" && \
-	test -n "$$manifest_path" && \
-	RUSTFLAGS="$(if $(PG_WORKER_IS_RELEASE_PROFILE),$${RUSTFLAGS-},$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS))" $(CARGO) build --locked --manifest-path "$$manifest_path" --bin pg_embedded_setup_unpriv --profile "$(PG_WORKER_PROFILE)" --target-dir "$(CURDIR)/target" $(BUILD_JOBS) && \
-	install -m 0755 "$(CURDIR)/target/$(PG_WORKER_BUILD_DIR)/pg_embedded_setup_unpriv" "$(PG_EMBED_SETUP_PATH)"
-	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_EMBED_BASE)/setup-data" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" "$(PG_EMBED_SETUP_PATH)"
-	$(PG_TIMEZONE_ALIASES) "$(PG_RUNTIME_DIR)"
-	rm -rf "$(PG_EMBED_BASE)/setup-data"
+	bash scripts/prepare_embedded_postgres.sh --base "$(PG_EMBED_BASE)" --runtime-dir "$(PG_RUNTIME_DIR)" --setup-path "$(PG_EMBED_SETUP_PATH)" --worker-path "$(PG_WORKER_PATH)" --aliases-script "$(PG_TIMEZONE_ALIASES)" --target-dir "$(CURDIR)/target" --profile "$(PG_WORKER_PROFILE)" --build-dir "$(PG_WORKER_BUILD_DIR)" --version-req "$(PG_EMBED_VERSION_REQ)" --cargo "$(CARGO)" --jobs "$(BUILD_JOBS)" --rustflags "$(if $(PG_WORKER_IS_RELEASE_PROFILE),$${RUSTFLAGS-},$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS))"
 
 test-prepare-pg-worker: ## Test pg_worker profile mapping and fail-fast setup
 	bash tests/prepare_pg_worker_makefile.sh
+	bash tests/prepare_embedded_postgres_script.sh
 
 test-workflow-contracts: ## Validate the mutation-testing and CodeScene coverage workflow contracts
 	$(CV005_CONTRACTS) check --repository .
