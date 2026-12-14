@@ -374,11 +374,11 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   changes. Date/Author: 2026-12-09, implementation agent.
 - D19. Decision: record and accept the code, documentation, and file budget
   overruns instead of splitting the change. Rationale: the final
-  `git diff --numstat` against the comparison base changes 1,762 net Rust and
-  Python lines against the 900-line code tolerance, 394 net Markdown lines
-  outside this ExecPlan against the 250-line documentation tolerance, and 31
-  non-ExecPlan files (including the generated fixture lockfile) against the
-  30-file tolerance; configuration is 231 net lines excluding the generated
+  `git diff --numstat` against the comparison base changes 2,000 net Rust,
+  Python, and shell lines against the 900-line code tolerance, 396 net Markdown
+  lines outside this ExecPlan against the 250-line documentation tolerance, and
+  33 non-ExecPlan files (including the generated fixture lockfile) against the
+  30-file tolerance; configuration is 221 net lines excluding the generated
   lockfile, within its 250-line tolerance. The acceptance criteria require five
   downstream fixtures, the harness, the CI gate, the embedded-runtime repair,
   and the migration guide the documentation style guide requires for an
@@ -386,8 +386,10 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   features unify and conceal the leak. The fixtures and harness are test-only,
   excluded from the published package, and the harness is split across small
   modules. Disposition: accepted by the implementation agent within the
-  approved scope; no further threshold is claimed. Date/Author: 2026-12-10,
-  implementation agent; revised 2026-12-14 with the final base-to-head counts.
+  approved scope; no further threshold is claimed. The two build-gate shell
+  scripts are counted as code, and the existing dispositions cover them.
+  Date/Author: 2026-12-10, implementation agent; revised 2026-12-14 with the
+  final base-to-head counts.
 
 ## Outcomes & retrospective
 

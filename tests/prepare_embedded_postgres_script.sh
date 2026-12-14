@@ -20,8 +20,19 @@ log_file="$scratch/calls.log"
 cat > "$scratch/cargo" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-printf '{"packages":[{"name":"pg-embed-setup-unpriv","manifest_path":"%s"}]}\n' \
-  "$PG_SCRIPT_TEST_MANIFEST"
+# A Cargo override may carry a toolchain selector before the subcommand. Log
+# the whole invocation so the selector is visible to the assertions.
+printf 'cargo %s\n' "$*" >> "$PG_SCRIPT_TEST_LOG"
+while [ "$#" -gt 0 ] && [ "${1#+}" != "$1" ]; do shift; done
+case "${1:-}" in
+  metadata)
+    printf '{"packages":[{"name":"pg-embed-setup-unpriv","manifest_path":"%s"}]}\n' \
+      "$PG_SCRIPT_TEST_MANIFEST"
+    exit 0
+    ;;
+  build) exit 0 ;;
+  *) printf 'unexpected cargo invocation: %s\n' "$*" >&2; exit 64 ;;
+esac
 EOF
 
 # A fake jq that returns the manifest path from the fake metadata.
@@ -72,13 +83,14 @@ chmod 0755 "$scratch/cargo" "$scratch/jq" "$scratch/install" \
 
 run_script() {
   local base_dir="$1"
+  local cargo_override="${PG_SCRIPT_TEST_CARGO:-$scratch/cargo}"
   shift
   PATH="$scratch:$PATH" \
     PG_SCRIPT_TEST_LOG="$log_file" \
     PG_SCRIPT_TEST_MANIFEST="$scratch/pg-embed/Cargo.toml" \
     "$@" bash "$script" \
     --base "$base_dir" \
-    --cargo "$scratch/cargo" \
+    --cargo "$cargo_override" \
     --runtime-dir "$base_dir/runtime" \
     --setup-path "$scratch/installed-setup" \
     --worker-path "$scratch/worker" \
@@ -144,5 +156,13 @@ test -d "$base/setup-data" || {
   printf 'scratch data should remain after an alias failure\n' >&2
   exit 1
 }
+
+# A Cargo override with a toolchain selector must reach the build intact.
+: > "$log_file"
+rm -rf "$base"
+mkdir -p "$base" "$scratch/debug"
+cp "$scratch/setup" "$scratch/debug/pg_embedded_setup_unpriv"
+PG_SCRIPT_TEST_CARGO="$scratch/cargo +stable" run_script "$base" env
+assert_log_contains 'cargo +stable build --locked --manifest-path'
 
 printf 'prepare_embedded_postgres.sh contract: ok\n'

@@ -59,10 +59,18 @@ for required in base runtime_dir setup_path worker_path target_dir; do
   fi
 done
 
+# The Makefile's CARGO is a command plus optional arguments (`cargo +stable`),
+# so read it as a word list rather than as one executable path.
+# shellcheck disable=SC2206 # a deliberate word split of the Cargo override
+cargo_command=($cargo)
+if [ "${#cargo_command[@]}" -eq 0 ]; then
+  fail 'the Cargo command is empty'
+fi
+
 # Resolve the locked package manifest once, so this build and `pg_worker`'s
 # build cannot disagree about which package they use.
 manifest_path=$(
-  "$cargo" metadata --format-version 1 --locked |
+  "${cargo_command[@]}" metadata --format-version 1 --locked |
     jq -r 'first(.packages[] | select(.name == "pg-embed-setup-unpriv") | .manifest_path)'
 ) || fail 'cargo metadata failed'
 if [ -z "$manifest_path" ]; then
@@ -70,7 +78,7 @@ if [ -z "$manifest_path" ]; then
 fi
 
 # shellcheck disable=SC2086 # jobs is a deliberate word list, as in the Makefile
-RUSTFLAGS="$rustflags" "$cargo" build --locked --manifest-path "$manifest_path" \
+RUSTFLAGS="$rustflags" "${cargo_command[@]}" build --locked --manifest-path "$manifest_path" \
   --bin pg_embedded_setup_unpriv --profile "$profile" \
   --target-dir "$target_dir" $jobs
 install -m 0755 "$target_dir/$build_dir/pg_embedded_setup_unpriv" "$setup_path"
