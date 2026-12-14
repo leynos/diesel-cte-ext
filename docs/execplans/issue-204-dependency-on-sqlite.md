@@ -375,7 +375,7 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
 - D19. Decision: record and accept the code, documentation, and file budget
   overruns instead of splitting the change. Rationale: the final
   `git diff --numstat` against the comparison base changes 1,762 net Rust and
-  Python lines against the 900-line code tolerance, 391 net Markdown lines
+  Python lines against the 900-line code tolerance, 394 net Markdown lines
   outside this ExecPlan against the 250-line documentation tolerance, and 31
   non-ExecPlan files (including the generated fixture lockfile) against the
   30-file tolerance; configuration is 231 net lines excluding the generated
@@ -412,9 +412,9 @@ in the synchronous SQLite graph; one matrix run cannot report both because it
 stops at the first failure.
 
 Lessons: the root package tree cannot prove isolation because dev-dependency
-features unify, so a separate downstream workspace and a dependency-free
-harness are required. Compile-admission queues and review-driven scope growth
-should be budgeted explicitly.
+features unify, so a separate downstream workspace and a harness with no normal
+dependencies are required. Compile-admission queues and review-driven scope
+growth should be budgeted explicitly.
 
 Delivery status: draft pull request #249 carries these changes. On head
 `e0b6f55`, the hosted `msrv`, `build-test`, and `feature-isolation` jobs passed
