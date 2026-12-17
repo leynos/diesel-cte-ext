@@ -272,20 +272,23 @@ stack, so `cargo tree --edges normal` on the root package still unifies the
 dev-dependency features. The gate therefore builds downstream consumers.
 
 `tests/feature_isolation/` is a virtual workspace with its own `Cargo.lock` and
-six members: the five fixtures `defaults`, `postgres-sync`, `postgres-async`,
-`sqlite-sync`, and `sqlite-async`, plus the `harness` package that drives them.
-The harness has no normal dependencies; `proptest` is a dev-dependency used
-only by its manifest-parser property tests. Each fixture declares `diesel`
-(and, for async cases, `diesel-async`) without backend features, so the
-connection type must come from `diesel-cte-ext`'s feature wiring. The
-`defaults` fixture leaves `default-features` unset, so it checks the published
-default backend set with and without `async`. The PostgreSQL fixtures use
-`pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
-cluster; the SQLite fixtures use an in-memory database. The workspace is
-excluded from `cargo package`, and its lockfile pins the fixtures' resolved
-versions: the embedded PostgreSQL stack and Diesel match the root lock, while
-some other transitive patch versions differ. Refresh it when a fixture manifest
-changes or the root package version changes.
+seven members: the six fixtures `defaults`, `feature-absence`, `postgres-sync`,
+`postgres-async`, `sqlite-sync`, and `sqlite-async`, plus the `harness` package
+that drives them. `feature-absence` enables both Diesel backends directly but
+selects only `sqlite` through `diesel-cte-ext`, so its trybuild case proves
+`PgConnection` gains no `RecursiveCTEExt` implementation. The harness has no
+normal dependencies; `proptest` is a dev-dependency used only by its
+manifest-parser property tests. Each fixture declares `diesel` (and, for async
+cases, `diesel-async`) without backend features, so the connection type must
+come from `diesel-cte-ext`'s feature wiring. The `defaults` fixture leaves
+`default-features` unset, so it checks the published default backend set with
+and without `async`. The PostgreSQL fixtures use `pg-embed-setup-unpriv` as a
+dev-dependency and run against the embedded cluster; the SQLite fixtures use an
+in-memory database. The workspace is excluded from `cargo package`, and its
+lockfile pins the fixtures' resolved versions: the embedded PostgreSQL stack
+and Diesel match the root lock, while some other transitive patch versions
+differ. Refresh it when a fixture manifest changes or the root package version
+changes.
 
 Run the gate with:
 

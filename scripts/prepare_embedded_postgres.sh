@@ -59,10 +59,16 @@ for required in base runtime_dir setup_path worker_path target_dir; do
   fi
 done
 
-# The Makefile's CARGO is a command plus optional arguments (`cargo +stable`),
-# so read it as a word list rather than as one executable path.
-# shellcheck disable=SC2206 # a deliberate word split of the Cargo override
-cargo_command=($cargo)
+# The Makefile's CARGO may name an executable (possibly with spaces in its
+# path) or a command with a toolchain selector (`cargo +stable`). Treat an
+# existing path as the whole executable, and otherwise split the value into a
+# command and its arguments.
+if [ -x "$cargo" ]; then
+  cargo_command=("$cargo")
+else
+  # shellcheck disable=SC2206 # a deliberate word split of a command override
+  cargo_command=($cargo)
+fi
 if [ "${#cargo_command[@]}" -eq 0 ]; then
   fail 'the Cargo command is empty'
 fi

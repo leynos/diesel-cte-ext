@@ -173,6 +173,7 @@ fn backend_and_async_features_are_independently_selectable()
     for case in &CASES {
         run_fixture_tests(&runner, &fixture_manifest, case)?;
     }
+    run_feature_absence_check(&runner, &fixture_manifest)?;
     Ok(())
 }
 
@@ -314,6 +315,29 @@ fn assert_default_feature_list(root_manifest: &Path) -> Result<(), Box<dyn std::
         root_manifest.display()
     )
     .into())
+}
+
+/// Proves an unselected backend gains no extension.
+///
+/// The `feature-absence` fixture enables both Diesel backends itself while
+/// selecting only `sqlite` from `diesel-cte-ext`, and its trybuild case proves
+/// a `PgConnection` use fails to compile. Running it here keeps the complement
+/// of the runtime rotation inside the same gate.
+fn run_feature_absence_check(
+    runner: &CargoRunner<'_>,
+    fixture_manifest: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let args = vec![
+        "test",
+        "--test",
+        "feature_absence",
+        "-p",
+        "feature-absence",
+        "--locked",
+        "--offline",
+    ];
+    runner.run(fixture_manifest, &args)?;
+    Ok(())
 }
 
 /// Runs a single-backend fixture's library tests, which execute a CTE through

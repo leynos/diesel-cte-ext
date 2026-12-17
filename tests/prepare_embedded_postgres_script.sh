@@ -165,4 +165,19 @@ cp "$scratch/setup" "$scratch/debug/pg_embedded_setup_unpriv"
 PG_SCRIPT_TEST_CARGO="$scratch/cargo +stable" run_script "$base" env
 assert_log_contains 'cargo +stable build --locked --manifest-path'
 
+# A Cargo executable whose path contains spaces must stay one argument.
+spaced_dir="$scratch/pg tools"
+mkdir -p "$spaced_dir"
+cp "$scratch/cargo" "$spaced_dir/cargo"
+: > "$log_file"
+rm -rf "$base"
+mkdir -p "$base" "$scratch/debug"
+cp "$scratch/setup" "$scratch/debug/pg_embedded_setup_unpriv"
+PG_SCRIPT_TEST_CARGO="$spaced_dir/cargo" run_script "$base" env
+assert_log_contains "cargo build --locked --manifest-path"
+if grep -F 'incomplete' "$log_file" >/dev/null; then
+  printf 'the spaced path must not be split\n' >&2
+  exit 1
+fi
+
 printf 'prepare_embedded_postgres.sh contract: ok\n'

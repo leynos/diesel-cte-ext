@@ -1,0 +1,16 @@
+error[E0277]: the trait bound `PgConnection: RecursiveCTEExt` is not satisfied
+ --> tests/ui/postgres_connection_has_no_extension.rs:8:26
+  |
+8 |     requires_extension::<PgConnection>();
+  |                          ^^^^^^^^^^^^ the trait `RecursiveCTEExt` is not implemented for `PgConnection`
+  |
+help: the trait `RecursiveCTEExt` is implemented for `SqliteConnection`
+ --> $DIESEL_CTE_EXT/src/connection_ext.rs
+  |
+  | impl RecursiveCTEExt for diesel::sqlite::SqliteConnection {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `requires_extension`
+ --> tests/ui/postgres_connection_has_no_extension.rs:7:30
+  |
+7 |     fn requires_extension<T: RecursiveCTEExt>() {}
+  |                              ^^^^^^^^^^^^^^^ required by this bound in `requires_extension`
