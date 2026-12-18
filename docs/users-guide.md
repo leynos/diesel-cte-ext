@@ -318,7 +318,8 @@ either put `target` on `PATH` or set
 `cargo-binstall` and network access on a first run; later runs reuse the
 verified versioned cache in `target/` and replace a missing, non-executable or
 differing destination worker. Concurrent preparations serialize on the release
-lock file in `target/`.
+lock file in `target/`, and a termination signal during installation stops the
+recipe before verification or publication.
 
 The suite deliberately does not use an external PostgreSQL test URL. Embedded
 PostgreSQL keeps local, Continuous Integration, and sandboxed agent runs on the

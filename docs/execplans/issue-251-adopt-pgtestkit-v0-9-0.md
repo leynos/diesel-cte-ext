@@ -203,7 +203,21 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   two-process concurrency case and confirms one `cargo binstall` for the shared
   cold cache. `make test-prepare-pg-worker`, `make check-fmt`,
   `make markdownlint`, `make lint`, `make typecheck` and `make test` (11
-  PostgreSQL tests in 3.10 s) passed after the change.
+  PostgreSQL tests in 3.10 s) passed after the change. GitHub Actions run
+  `50241449232` on commit `1ed3432` passed all jobs: `postgres-tests` (11
+  tests, 19.71 s), `msrv`, and `build-test` including coverage and workflow
+  contracts.
+- [x] (2026-12-18) Addressed the final review findings: the `prepare-pg-worker`
+  recipe keeps temporary-file cleanup on `EXIT` and exits non-zero on `HUP`,
+  `INT` and `TERM`, so a signal during `cargo binstall` stops before
+  verification or publication. The concurrency shell test now holds the first
+  installation at a deterministic rendezvous until the second preparation
+  requests the release lock (with a bounded timeout), so removing the lock
+  fails the test without relying on a sleep, and a new case sends `SIGTERM` to
+  the recipe shell during `binstall` and asserts the worker is not published.
+  Verified both cases reject the corresponding mutant.
+  `make test-prepare-pg-worker`, `shellcheck`, `mbake validate Makefile` and
+  the documentation gates pass.
 
 ## Surprises & discoveries
 

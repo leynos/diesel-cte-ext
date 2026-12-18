@@ -158,8 +158,10 @@ Locally verified on 2026-12-17 and 2026-12-18:
   `target/pgtestkit-<version>` under an exclusive lock, reuses it only with a
   matching `pgtestkit --version` and worker digest stamp, replaces a stale or
   non-executable destination or a tampered archive worker, reinstalls when the
-  archive worker is missing, serializes concurrent preparations, accepts a
-  custom `PG_WORKER_PATH` filename, and rejects mismatched output.
+  archive worker is missing, serializes concurrent preparations held at a
+  deterministic lock rendezvous, stops before verification or publication when
+  signalled during installation, accepts a custom `PG_WORKER_PATH` filename,
+  and rejects mismatched output.
 - Repeated and concurrent processes sharing `PG_EMBED_ROOT` pass without
   `PG_PASSWORD`, leave no live `postgres` or `pg_worker` processes, and sweep
   dead data slots.
@@ -195,7 +197,10 @@ Locally verified on 2026-12-17 and 2026-12-18:
 - GitHub Actions run `50232807642` on commit `b4cf302` passed all jobs:
   `postgres-tests` ran 11 tests in 19.96 s (job from 05:31:15 to 05:33:47 UTC,
   about 2 minutes 32 seconds), `msrv` passed, and `build-test` including
-  coverage and the workflow contract tests passed.
+  coverage and the workflow contract tests passed. Run `50241449232` on commit
+  `1ed3432` also passed all jobs: `postgres-tests` ran 11 tests in 19.71 s (job
+  from 06:37:22 to 06:39:48 UTC, about 2 minutes 26 seconds), `msrv` passed, and
+  `build-test` including coverage and workflow contracts passed.
 
 Unverified: root-to-`nobody` execution on the host as a normal user (`sudo`
 requires a password; covered only by the container check above) and the

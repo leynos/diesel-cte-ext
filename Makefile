@@ -111,7 +111,10 @@ prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgt
 	worker="$$release_dir/pg_worker"; \
 	stamp="$$release_dir/.install-stamp"; \
 	tmp=""; \
-	trap 'if [ -n "$$tmp" ]; then rm -f "$$tmp"; fi' EXIT HUP INT TERM; \
+	trap 'if [ -n "$$tmp" ]; then rm -f "$$tmp"; fi' EXIT; \
+	trap 'exit 129' HUP; \
+	trap 'exit 130' INT; \
+	trap 'exit 143' TERM; \
 	needs_install=0; \
 	if [ ! -x "$$testkit" ] || [ ! -x "$$worker" ]; then \
 		needs_install=1; \

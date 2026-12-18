@@ -20,11 +20,21 @@ mkdir -p "$fake_bin" "$workspace"
 : "${PG_WORKER_TEST_INSTALLED_VERSION=}"
 : "${PG_WORKER_TEST_NO_WORKER=}"
 : "${PG_WORKER_TEST_BUILD_TARGET=}"
-: "${PG_WORKER_TEST_BINSTALL_DELAY=}"
+: "${PG_WORKER_TEST_FLOCK_RENDEZVOUS=}"
+: "${PG_WORKER_TEST_BINSTALL_RENDEZVOUS=}"
+: "${PG_WORKER_TEST_BINSTALL_READY_FILE=}"
+: "${PG_WORKER_TEST_BINSTALL_RELEASE_FILE=}"
+real_flock="$(command -v flock || true)"
+if [ -z "$real_flock" ]; then
+  printf 'flock is required to test the worker release lock\n' >&2
+  exit 1
+fi
 export PG_WORKER_TEST_JQ_OUTPUT PG_WORKER_TEST_JQ_FAIL PG_WORKER_TEST_FAIL_FETCH
 export PG_WORKER_TEST_FAIL_BINSTALL PG_WORKER_TEST_INSTALLED_VERSION
 export PG_WORKER_TEST_NO_WORKER PG_WORKER_TEST_BUILD_TARGET
-export PG_WORKER_TEST_BINSTALL_DELAY
+export PG_WORKER_TEST_FLOCK_RENDEZVOUS PG_WORKER_TEST_BINSTALL_RENDEZVOUS
+export PG_WORKER_TEST_BINSTALL_READY_FILE PG_WORKER_TEST_BINSTALL_RELEASE_FILE
+export PG_WORKER_TEST_REAL_FLOCK="$real_flock"
 
 cat > "$fake_bin/cargo" << 'EOF'
 #!/usr/bin/env bash
@@ -81,8 +91,31 @@ case "$1" in
     fi
     installed_version="${PG_WORKER_TEST_INSTALLED_VERSION:-$package_version}"
 
-    if [ -n "${PG_WORKER_TEST_BINSTALL_DELAY:-}" ]; then
-      sleep "$PG_WORKER_TEST_BINSTALL_DELAY"
+    if [ -n "${PG_WORKER_TEST_BINSTALL_RENDEZVOUS:-}" ]; then
+      attempts=0
+      while [ ! -e "$PG_WORKER_TEST_BINSTALL_RENDEZVOUS/requested" ]; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 400 ]; then
+          printf 'timed out waiting for a second preparation to request the release lock\n' >&2
+          exit 68
+        fi
+        sleep 0.05
+      done
+    fi
+
+    if [ -n "${PG_WORKER_TEST_BINSTALL_READY_FILE:-}" ]; then
+      printf '%s\n' "$PPID" > "$PG_WORKER_TEST_BINSTALL_READY_FILE"
+    fi
+    if [ -n "${PG_WORKER_TEST_BINSTALL_RELEASE_FILE:-}" ]; then
+      attempts=0
+      while [ ! -e "$PG_WORKER_TEST_BINSTALL_RELEASE_FILE" ]; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 400 ]; then
+          printf 'timed out waiting for the test to release binstall\n' >&2
+          exit 69
+        fi
+        sleep 0.05
+      done
     fi
 
     mkdir -p "$install_path"
@@ -117,7 +150,26 @@ fi
 printf '%s\n' "$PG_WORKER_TEST_JQ_OUTPUT"
 EOF
 
-chmod 0755 "$fake_bin/cargo" "$fake_bin/jq"
+cat > "$fake_bin/flock" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The first caller claims ownership and then takes the real lock. Any later
+# caller announces that it is waiting on the release lock before blocking in
+# the real flock, giving the first caller's installation a deterministic
+# rendezvous point.
+if [ -n "${PG_WORKER_TEST_FLOCK_RENDEZVOUS:-}" ]; then
+  claimed="$PG_WORKER_TEST_FLOCK_RENDEZVOUS/claimed"
+  if ( set -o noclobber; printf '%s\n' "$$" > "$claimed" ) 2>/dev/null; then
+    :
+  else
+    : > "$PG_WORKER_TEST_FLOCK_RENDEZVOUS/requested"
+  fi
+fi
+exec "$PG_WORKER_TEST_REAL_FLOCK" "$@"
+EOF
+
+chmod 0755 "$fake_bin/cargo" "$fake_bin/jq" "$fake_bin/flock"
 
 run_make() {
   PATH="$fake_bin:$PATH" \
@@ -314,32 +366,33 @@ assert_custom_worker_filename_is_installed() {
 assert_concurrent_preparations_are_serialized() {
   local output_a="$scratch/output/concurrent-a/pg_worker"
   local output_b="$scratch/output/concurrent-b/pg_worker"
-  local archive_dir
+  local archive_dir rendezvous_dir
   local first_pid second_pid
-  local attempts binstall_count
+  local first_status=0 second_status=0 binstall_count
   archive_dir="$(release_dir_for 0.9.0)"
+  rendezvous_dir="$scratch/rendezvous"
   reset_release_cache
+  rm -rf "$rendezvous_dir"
+  mkdir -p "$rendezvous_dir"
 
   : > "$log_file"
-  PG_WORKER_TEST_BINSTALL_DELAY=1 \
+  PG_WORKER_TEST_FLOCK_RENDEZVOUS="$rendezvous_dir" \
+  PG_WORKER_TEST_BINSTALL_RENDEZVOUS="$rendezvous_dir" \
     run_make PG_WORKER_PATH="$output_a" prepare-pg-worker >/dev/null &
   first_pid=$!
-  attempts=0
-  while ! grep -F -- 'cargo binstall' "$log_file" >/dev/null 2>&1; do
-    attempts=$((attempts + 1))
-    if [ "$attempts" -ge 200 ]; then
-      printf 'first concurrent preparation did not start binstall\n' >&2
-      wait "$first_pid" || true
-      exit 1
-    fi
-    sleep 0.05
-  done
-  PG_WORKER_TEST_BINSTALL_DELAY=1 \
+  PG_WORKER_TEST_FLOCK_RENDEZVOUS="$rendezvous_dir" \
+  PG_WORKER_TEST_BINSTALL_RENDEZVOUS="$rendezvous_dir" \
     run_make PG_WORKER_PATH="$output_b" prepare-pg-worker >/dev/null &
   second_pid=$!
-  wait "$first_pid"
-  wait "$second_pid"
+  wait "$first_pid" || first_status=$?
+  wait "$second_pid" || second_status=$?
 
+  if [ "$first_status" != 0 ] || [ "$second_status" != 0 ]; then
+    printf 'concurrent preparations did not complete through the rendezvous (first=%s, second=%s)\n' \
+      "$first_status" "$second_status" >&2
+    cat "$log_file" >&2
+    exit 1
+  fi
   binstall_count="$(grep -c -F -- 'cargo binstall' "$log_file" || true)"
   if [ "$binstall_count" != "1" ]; then
     printf 'expected one concurrent binstall, saw %s\n' "$binstall_count" >&2
@@ -350,6 +403,44 @@ assert_concurrent_preparations_are_serialized() {
   test -x "$output_b"
   assert_same_file "$archive_dir/pg_worker" "$output_a"
   assert_same_file "$archive_dir/pg_worker" "$output_b"
+}
+
+assert_signal_during_binstall_does_not_publish_worker() {
+  local output_path="$scratch/output/signal/pg_worker"
+  local ready_file release_file
+  local make_pid attempts status=0 shell_pid
+  ready_file="$scratch/binstall-shell.pid"
+  release_file="$scratch/binstall-release"
+  reset_release_cache
+  rm -f "$ready_file" "$release_file"
+
+  : > "$log_file"
+  PG_WORKER_TEST_BINSTALL_READY_FILE="$ready_file" \
+  PG_WORKER_TEST_BINSTALL_RELEASE_FILE="$release_file" \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker \
+    >/dev/null 2>"$stderr_file" &
+  make_pid=$!
+  attempts=0
+  while [ ! -s "$ready_file" ]; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 400 ]; then
+      printf 'binstall did not report its recipe shell\n' >&2
+      : > "$release_file"
+      wait "$make_pid" || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+  shell_pid="$(cat "$ready_file")"
+  kill -TERM "$shell_pid"
+  : > "$release_file"
+  wait "$make_pid" || status=$?
+
+  if [ "$status" = 0 ]; then
+    printf 'expected prepare-pg-worker to fail after SIGTERM during binstall\n' >&2
+    exit 1
+  fi
+  test ! -e "$output_path"
 }
 
 assert_fetch_target_and_failed_fetch() {
@@ -476,6 +567,7 @@ assert_missing_archive_worker_triggers_reinstall
 assert_mismatched_archive_is_replaced
 assert_custom_worker_filename_is_installed
 assert_concurrent_preparations_are_serialized
+assert_signal_during_binstall_does_not_publish_worker
 assert_fetch_target_and_failed_fetch
 assert_empty_version_stops_before_binstall
 assert_bad_jq_lookup_stops_before_binstall
