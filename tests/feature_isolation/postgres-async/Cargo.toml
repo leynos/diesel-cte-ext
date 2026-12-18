@@ -1,0 +1,22 @@
+[package]
+name = "postgres-async"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# Exercise the combined default backend set with async enabled.
+both = ["diesel-cte-ext/sqlite"]
+
+[dependencies]
+# No backend or async features here: `diesel-cte-ext` supplies both.
+diesel = { version = "2", default-features = false }
+diesel-async = { version = "0.9", default-features = false }
+diesel-cte-ext = { path = "../../..", default-features = false, features = [
+    "async",
+    "postgres",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+pg-embed-setup-unpriv = { version = "0.6.3", features = ["diesel-support"] }

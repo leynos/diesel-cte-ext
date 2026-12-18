@@ -1,0 +1,5 @@
+error[E0599]: no method named `with_recursive` found for reference `&PgConnection` in the current scope
+  --> tests/ui/feature_postgres_connection_requires_postgres.rs:10:23
+   |
+10 |     let _query = conn.with_recursive(
+   |                  -----^^^^^^^^^^^^^^ method not found in `&PgConnection`

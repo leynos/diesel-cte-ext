@@ -20,11 +20,56 @@ The crate works with SQLite and PostgreSQL backends out of the box. Enable the
 
 ## Feature flags
 
-| Feature    | Purpose                                          |
-| ---------- | ------------------------------------------------ |
-| `sqlite`   | Enables Diesel's SQLite backend integration.     |
-| `postgres` | Enables Diesel's PostgreSQL backend integration. |
-| `async`    | Adds `diesel_async` support for both backends.   |
+| Feature    | Purpose                                                       |
+| ---------- | ------------------------------------------------------------- |
+| `sqlite`   | Enables Diesel's SQLite backend integration.                  |
+| `postgres` | Enables Diesel's PostgreSQL backend integration.              |
+| `async`    | Adds `diesel_async` support for the selected backend feature. |
+
+The backend features are independent. Selecting `postgres` does not compile
+SQLite, `libsqlite3-sys`, or the async stack, and selecting `sqlite` does not
+compile `pq-sys` or `tokio-postgres`. The default feature set remains
+`["sqlite", "postgres"]`, so existing consumers keep both synchronous backends.
+
+`async` is the only feature that activates the optional `diesel-async`
+dependency. When it is combined with `postgres` or `sqlite`, the matching
+`diesel-async` backend is enabled. A consumer that previously relied on a
+backend feature enabling `diesel-async` incidentally, through Cargo feature
+unification, should add `async` explicitly.
+
+### Selecting a single backend
+
+Use `default-features = false` with the backend you need. The published 0.3.0
+release predates this selection: it still enables both backends through
+`diesel-async`, so a `version = "0.3"` requirement can resolve to the old
+behaviour. Until the first release that contains issue #204, depend on the
+repository and pin `rev` to the revision you validated, as the examples below
+do; replace the Git source with a caret requirement on that release once it
+exists. PostgreSQL-only:
+
+```toml
+[dependencies.diesel-cte-ext]
+git = "https://github.com/leynos/diesel-cte-ext"
+rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+default-features = false
+features = ["postgres"]
+```
+
+SQLite-only:
+
+```toml
+[dependencies.diesel-cte-ext]
+git = "https://github.com/leynos/diesel-cte-ext"
+rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+default-features = false
+features = ["sqlite"]
+```
+
+Add `"async"` to either list when the consumer also needs `diesel_async`
+connections for that backend. Consumers upgrading from 0.3.0 should follow the
+[migration guide](v0-4-0-migration-guide.md). The rationale and rejected
+alternatives are recorded in
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
 
 ## Minimum supported Rust version
 
@@ -35,9 +80,9 @@ notes record any change to the floor. The repository's CI checks the library on
 that toolchain, and the contributor toolchain pinned in `rust-toolchain.toml`
 is a separate, newer release (see the developer guide).
 
-All examples in this document assume the default feature set (`sqlite` +
-`postgres`). Enable `async` when compiling the async snippets or running the
-integration tests.
+The examples in this document assume the default feature set (`sqlite` +
+`postgres`); the asynchronous snippets also need `async`. Consumers selecting a
+single backend should adapt the dependency example above.
 
 ## Building non-recursive CTEs
 

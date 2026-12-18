@@ -1,0 +1,18 @@
+[package]
+name = "feature-absence-postgres"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Diesel is declared with both backends so `diesel::pg` and `diesel::sqlite`
+# are compiled here regardless of the wire's selection, isolating the claim
+# under test: `diesel-cte-ext` is selected with `postgres` only, so it must not
+# implement `RecursiveCTEExt` for `SqliteConnection`.
+[dependencies]
+diesel = { version = "2", features = ["postgres", "sqlite"] }
+diesel-cte-ext = { path = "../../..", default-features = false, features = [
+    "postgres",
+] }
+
+[dev-dependencies]
+trybuild = "1"

@@ -1,0 +1,13 @@
+[package]
+name = "sqlite-sync"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# No backend feature here: the connection type must become available through
+# `diesel-cte-ext`'s `sqlite` feature alone.
+diesel = { version = "2", default-features = false }
+diesel-cte-ext = { path = "../../..", default-features = false, features = [
+    "sqlite",
+] }
