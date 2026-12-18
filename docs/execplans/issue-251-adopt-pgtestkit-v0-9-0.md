@@ -215,13 +215,17 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   for the lock holder, confirms contention with a non-blocking probe of the
   same lock mode, and requests the release lock (all bounded), so removing the
   lock or weakening it to a shared lock fails the test without relying on a
-  sleep. A new case sends `SIGTERM` to the recipe shell during `binstall` and
-  asserts the worker is not published. Verified the concurrency test rejects
-  both the no-lock and shared-lock mutants, and the signal case rejects the
-  non-exiting trap. `make test-prepare-pg-worker`, `shellcheck`,
-  `mbake validate Makefile`, the documentation gates and GitHub Actions run
-  `50247601042` on commit `809361a` (all jobs: `postgres-tests` 11 tests in
-  17.96 s, `msrv`, and `build-test`) passed.
+  sleep. A new case sends `SIGTERM` to the recipe shell during `binstall`,
+  asserts the recipe exits 143 and does not publish the worker, rejecting both
+  trap removal and the non-exiting trap. The shell script carries a
+  module-level header and `tests/postgres_recursive.rs` states the `pgtestkit`
+  shared-cluster and template-clone contract. Verified the concurrency test
+  rejects both the no-lock and shared-lock mutants.
+  `make test-prepare-pg-worker`, `shellcheck`, `mbake validate Makefile`, the
+  documentation and Rust gates, GitHub Actions run `50247601042` on commit
+  `809361a` (`postgres-tests` 11 tests in 17.96 s, `msrv`, `build-test`) and run
+  `50251386885` on commit `17f4db9` (`postgres-tests` 11 tests in 18.44 s,
+  `msrv`, `build-test`) passed.
 
 ## Surprises & discoveries
 

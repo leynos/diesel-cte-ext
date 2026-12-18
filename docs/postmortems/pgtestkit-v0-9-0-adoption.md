@@ -325,15 +325,15 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 846 lines and removed 204 lines.
+- Tracked non-documentation changes added 861 lines and removed 204 lines.
   Representative harness and infrastructure changes: `Makefile` +46 net (75
-  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +333 net (462
+  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +345 net (474
   added, 129 removed); the new `postgres_lane_test.py` +143 lines;
-  `tests/postgres_recursive.rs` +77 net (two new UTC tests, their non-UTC
-  database default precondition, plus the import move); `ci.yml` +37 net.
-  Repository-owned documentation outside the vendored guides (including this
-  postmortem, the ExecPlan, ADR 0004 and the committed benchmark records) added
-  1384 lines and removed 72.
+  `tests/postgres_recursive.rs` +80 net (two new UTC tests, their non-UTC
+  database default precondition, plus the import move and module header);
+  `ci.yml` +37 net. Repository-owned documentation outside the vendored guides
+  (including this postmortem, the ExecPlan, ADR 0004 and the committed
+  benchmark records) added 1388 lines and removed 72.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's

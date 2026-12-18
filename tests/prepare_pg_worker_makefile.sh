@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Contract tests for the `prepare-pg-worker` recipe in the Makefile.
+#
+# Exercises cache install and reuse, stale, tampered, missing and
+# non-executable workers, custom `PG_WORKER_PATH` names, serialized concurrent
+# preparations, signal interruption and failure paths against fake `cargo`,
+# `jq` and `flock` binaries in a scratch directory. Invoked by
+# `make test-prepare-pg-worker`.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -476,6 +483,11 @@ assert_signal_during_binstall_does_not_publish_worker() {
 
   if [ "$status" = 0 ]; then
     printf 'expected prepare-pg-worker to fail after SIGTERM during binstall\n' >&2
+    exit 1
+  fi
+  if ! grep -F -- 'Error 143' "$stderr_file" >/dev/null; then
+    printf 'expected the recipe shell to exit 143 after SIGTERM, got:\n' >&2
+    cat "$stderr_file" >&2
     exit 1
   fi
   test ! -e "$output_path"

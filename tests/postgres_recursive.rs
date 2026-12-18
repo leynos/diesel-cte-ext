@@ -1,4 +1,7 @@
 //! Behavioural tests for recursive CTE helpers on `PostgreSQL`.
+//!
+//! Uses one `pgtestkit` shared embedded cluster per test process and a
+//! template-cloned temporary database per test, following ADR 0001.
 #![cfg(all(feature = "postgres", not(coverage)))]
 
 use diesel::RunQueryDsl as DieselRunQueryDsl;
