@@ -210,7 +210,12 @@ to completion (02:35:10 UTC) on `ubuntu-24.04`: checkout, Rust setup,
 `apt-get install tzdata libxml2 libgssapi-krb5-2`, `make prepare-pg-worker`, a
 cold-cache debug build of `postgres_recursive` and 15.91 s for the 11 tests.
 That duration includes runner setup and a cold compile; it is not comparable to
-the warm local timings above, and a cached build should be shorter.
+the warm local timings above, and a cached build should be shorter. In run
+`50218666225` on commit `79332cc`, the same lane failed all 11 tests in 12.44 s
+with HTTP 403 Forbidden from `api.github.com`; after the test step received
+`GITHUB_TOKEN`, run `50219721702` on `17664a3` passed 11 tests in 17.70 s (2
+minutes 9 seconds from job start to completion), so the unauthenticated release
+lookup is a real shared-runner hazard rather than a theoretical one.
 
 ### Interpretation and limitations
 
@@ -305,7 +310,7 @@ Excluding generated vendored guides and the lockfile:
   `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +46 net
   (two new UTC tests plus the import move); `ci.yml` +37 net. Repository-owned
   documentation outside the vendored guides (including this postmortem, the
-  ExecPlan and ADR 0004) added 1169 lines and removed 86.
+  ExecPlan and ADR 0004) added 1203 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -328,8 +333,12 @@ Excluding generated vendored guides and the lockfile:
   [shared-actions issue #774](https://github.com/leynos/shared-actions/issues/774));
   the default 19.0.0 archive runs on Ubuntu 26.04 in the container check;
   root-mode execution was not verified as a normal host user; the CI
-  `postgres-tests` job passed once on commit `93157b1` (11 tests, 15.91 s) and
-  the mutation workflow has not been run on GitHub-hosted Ubuntu 26.04.
+  `postgres-tests` job needs `GITHUB_TOKEN` in the test step or it fails with
+  HTTP 403 on shared runners, and its passing runs on commits `93157b1` (11
+  tests, 15.91 s) and `17664a3` (11 tests, 17.70 s) are the evidence; the
+  mutation workflow has not been run on GitHub-hosted Ubuntu 26.04 and its
+  reusable workflow does not pass `GITHUB_TOKEN` to caller steps, so mutation
+  runs that download a PostgreSQL archive may hit the same rate limit.
 
 ## Upstream recommendations
 

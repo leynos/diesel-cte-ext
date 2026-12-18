@@ -177,8 +177,19 @@ Locally verified on 2026-12-17 and 2026-12-18:
   checkout, setup, package installation, worker installation and compilation),
   and the library MSRV job passed. Its `build-test` job failed spelling checks
   in the postmortem (`parameterised`, `serialises`), fixed in commit `dd39283`.
+- GitHub Actions run `50218666225` on commit `79332cc` failed all 11 PostgreSQL
+  tests with HTTP 403 from the theseus-rs release listing because the test step
+  did not set `GITHUB_TOKEN`; `postgresql_archive` looks up the default release
+  through `api.github.com`, where unauthenticated shared runner IPs hit rate
+  limits. Commit `17664a3` passes `GITHUB_TOKEN: ${{ github.token }}` to the
+  test step and pins it in the lane contract test. Run `50219721702` on
+  `17664a3` then passed `postgres-tests`: 11 tests in 17.70 s, job from
+  03:46:52 to 03:49:01 UTC (about 2 minutes 9 seconds).
 
 Unverified: root-to-`nobody` execution on the host as a normal user (`sudo`
 requires a password; covered only by the container check above), the mutation
 workflow on GitHub-hosted Ubuntu 26.04 (container evidence shows the default
-archive is compatible), and CI on the final head commit.
+archive is compatible; its reusable workflow does not pass `GITHUB_TOKEN` to
+caller setup or test steps, so an archive download there may hit the same rate
+limit), and the `build-test` and coverage conclusions on the branch's final
+head commit.

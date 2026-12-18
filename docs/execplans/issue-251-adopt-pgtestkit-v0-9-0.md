@@ -160,6 +160,11 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
 - [x] (2026-12-18) Observed GitHub Actions run `50209873509` on `93157b1`:
   `postgres-tests` passed 11 tests in 15.91 s on `ubuntu-24.04` and the MSRV
   job passed; `build-test` failed on postmortem spelling, fixed in `dd39283`.
+- [x] (2026-12-18) Run `50218666225` on `79332cc` failed all 11 PostgreSQL
+  tests with HTTP 403 from `api.github.com` for the theseus-rs release lookup;
+  `17664a3` passes `GITHUB_TOKEN: ${{ github.token }}` to the test step and
+  pins it in the lane contract test. Run `50219721702` on `17664a3` passed
+  `postgres-tests` (11 tests, 17.70 s) and the MSRV job.
 - [ ] Finish the postmortem/assessment updates; commit, push, CodeRabbit
   review, final CI and merge at equilibrium.
 - [ ] Run the final CodeRabbit review, update the draft pull request and merge
@@ -247,6 +252,13 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   guide verifies and asks consumers to pin; container checks show the default
   19.0.0 archive also runs on Ubuntu 26.04, but the shared mutation workflow
   has no runner selector (shared-actions issue #774). Date/Author: 2026-12-18,
+  implementation agent.
+
+- Decision: Pass `GITHUB_TOKEN: ${{ github.token }}` to the `postgres-tests`
+  test step as well as to worker preparation. Rationale: `postgresql_archive`
+  lists theseus-rs releases through `api.github.com`; run `50218666225` showed
+  unauthenticated shared runner IPs get HTTP 403 Forbidden. The users' guide
+  documents this rate limit and token remedy. Date/Author: 2026-12-18,
   implementation agent.
 
 ## Context and orientation
@@ -366,6 +378,8 @@ sibling binary version proxy (upstream issue #522), composite upgrade guide gap
 (issue #774; the default 19.0.0 archive runs on Ubuntu 26.04 in the container
 check), root-mode execution unverified as a normal host user, and the mutation
 workflow not yet run on GitHub-hosted Ubuntu 26.04. The CI `postgres-tests` job
-passed 11 tests in 15.91 s on `ubuntu-24.04` in run `50209873509`. One
+passed 11 tests in 15.91 s on `ubuntu-24.04` in run `50209873509` and 11 tests
+in 17.70 s in run `50219721702`; the second run follows the `GITHUB_TOKEN`
+remedy for the HTTP 403 rate limit observed in run `50218666225`. One
 pre-existing workflow contract test fails on this host because the host-wide
 compile wrapper rejects `CARGO_INCREMENTAL=1`; it is unrelated to this change.
