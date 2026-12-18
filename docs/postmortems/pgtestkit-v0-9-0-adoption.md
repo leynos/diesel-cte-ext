@@ -253,13 +253,13 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
   are typed and name the setting (`WorkerBinaryMissing`) with actionable text.
   The `pgtestkit --version` check is an indirect but functioning alignment
   proxy; `pg_worker` itself offers no version flag.
-- **Fit with test frameworks.** The existing `rstest` parameterised cases and
+- **Fit with test frameworks.** The existing `rstest` parameterized cases and
   `proptest` test ran unchanged, and the sync and async Diesel tests both
   passed against the shared cluster. The repository does not use `rstest-bdd` or
   `cargo nextest`; the source documentation covers nextest's process-per-test
   slots, but that workload was not exercised here. The blocking database
   helpers must be called outside a Tokio runtime; this test file already
-  serialises async work through `Runtime::block_on`, so upstream
+  serializes async work through `Runtime::block_on`, so upstream
   [issue #515](https://github.com/leynos/pg-embed-setup-unpriv/issues/515) was
   not a blocker.
 - **Boilerplate and surprises.** The migration guide's "before/after" examples
