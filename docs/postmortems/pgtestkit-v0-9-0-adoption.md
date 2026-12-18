@@ -340,7 +340,7 @@ Excluding generated vendored guides and the lockfile:
   (11 tests, 15.91 s) and `17664a3` (11 tests, 17.70 s) are the evidence; the
   mutation workflow has not been run on GitHub-hosted Ubuntu 26.04 and its
   reusable workflow does not pass `GITHUB_TOKEN` to caller setup or test steps
-  ([shared-actions issue #776](https://github.com/leynos/shared-actions/issues/776)),
+  ([shared-actions#776](https://github.com/leynos/shared-actions/issues/776)),
   so mutation runs that download a PostgreSQL archive may hit the same rate
   limit.
 
