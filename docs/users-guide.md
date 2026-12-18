@@ -316,8 +316,8 @@ Every `pgtestkit` cluster lifecycle, including unprivileged runs, launches
 either put `target` on `PATH` or set
 `PG_EMBEDDED_WORKER="$PWD/target/pg_worker"`. `make prepare-pg-worker` requires
 `cargo-binstall` and network access on a first run; later runs reuse the
-verified versioned cache in `target/` and replace a missing or differing
-destination worker.
+verified versioned cache in `target/` and replace a missing, non-executable or
+differing destination worker.
 
 The suite deliberately does not use an external PostgreSQL test URL. Embedded
 PostgreSQL keeps local, Continuous Integration, and sandboxed agent runs on the

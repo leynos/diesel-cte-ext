@@ -186,6 +186,10 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `make markdownlint`, `make nixie`, `make test-prepare-pg-worker` and the Rust
   1.86 library MSRV check passed; the workflow contract suite again had the
   pre-existing host `build_footprint_test` failure (38 passed, 1 failed).
+  Clarified the verification milestone to name the real async Diesel tests and
+  timezone-data extraction checks instead of undefined synthetic/timezone-alias
+  items, and fixed the review finding that an identical non-executable
+  destination worker was not being restored.
 
 ## Surprises & discoveries
 
@@ -252,10 +256,15 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   2026-12-17, implementation agent.
 
 - Decision: Provision `pg_worker` from the release archive with `cargo binstall`
-  and verify the installed archive's `pgtestkit --version` against the locked
-  `pgtestkit` version. Rationale: the issue prefers the release archive and
-  asks for a version check rather than convention; `pg_worker` exposes no
-  version flag at 0.9.0. Date/Author: 2026-12-17, implementation agent.
+  into a versioned `target/pgtestkit-<version>` cache, verify the installed
+  archive's `pgtestkit --version` against the locked `pgtestkit` version, stamp
+  the archive worker digest, and copy the archive worker to `PG_WORKER_PATH`
+  when the destination differs. Rationale: the issue prefers the release
+  archive and asks for a version check rather than convention; `pg_worker`
+  exposes no version flag at 0.9.0, and binding reuse to the digest and
+  destination contents prevents a stale worker from passing the check while
+  preserving a custom `PG_WORKER_PATH` filename. Date/Author: 2026-12-18,
+  implementation agent.
 
 - Decision: Replace the unique per-invocation `PG_RUNTIME_DIR`/`PG_DATA_DIR`
   run base with `PG_EMBED_ROOT=target/pg-embed`. Rationale: 0.9.0's derived
@@ -307,9 +316,11 @@ At that baseline, documentation mentions of the harness lived in `README.md`,
    the Makefile script tests, update the mutation workflow, and add a
    pull-request lane that executes the PostgreSQL tests.
 3. Verification and evaluation: run formatting, lint, type checking, tests,
-   MSRV check, synthetic async contract test, cold-cache and warm-cache
-   measurements, repeated-run idempotence, worker-failure checks and
-   timezone-alias verification.
+   MSRV check, real async Diesel connection tests (no separate synthetic async
+   contract test was added), cold-cache and warm-cache measurements,
+   repeated-run idempotence, worker-failure checks and timezone-data extraction
+   checks for `UTC` and `Etc/UTC` (the PR #249 timezone-alias workaround was
+   not required under `postgresql_archive` 0.22.0).
 4. Documentation and postmortem: retire the old guide, update repository
    documentation, record provenance and benchmark methodology, write
    `docs/postmortems/pgtestkit-v0-9-0-adoption.md`, raise or link upstream

@@ -347,13 +347,13 @@ cargo binstall --no-confirm --install-path "target/pgtestkit-<version>" \
 
 After verification it writes the stamp, fails when the version is wrong or
 `pg_worker` is absent from the archive, and installs the archive worker to
-`PG_WORKER_PATH` unless the destination already has identical contents. The
-default destination is `target/pg_worker`; overriding `PG_WORKER_PATH` with a
-different filename copies the verified worker to that exact path. Run
-`make test-prepare-pg-worker` to exercise success, reuse, stale destination
-replacement, tampered or missing archive worker reinstall, version mismatch,
-custom worker filename, metadata failure and failed-download paths with fake
-tooling.
+`PG_WORKER_PATH` unless the destination is executable and already has identical
+contents. The default destination is `target/pg_worker`; overriding
+`PG_WORKER_PATH` with a different filename copies the verified worker to that
+exact path. Run `make test-prepare-pg-worker` to exercise success, reuse, stale
+or non-executable destination replacement, tampered or missing archive worker
+reinstall, version mismatch, custom worker filename, metadata failure and
+failed-download paths with fake tooling.
 
 For the focused PostgreSQL integration test, run:
 

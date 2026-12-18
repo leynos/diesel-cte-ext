@@ -225,6 +225,22 @@ assert_stale_worker_is_replaced_from_cached_archive() {
   assert_same_file "$archive_dir/pg_worker" "$output_path"
 }
 
+assert_non_executable_destination_is_restored() {
+  local output_path="$scratch/output/non-executable/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+  chmod 0644 "$output_path"
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  assert_log_excludes 'cargo binstall'
+  test -x "$output_path"
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
+}
+
 assert_tampered_archive_worker_is_reinstalled() {
   local output_path="$scratch/output/tampered/pg_worker"
   local archive_dir
@@ -407,6 +423,7 @@ assert_missing_worker_fails() {
 assert_default_install_uses_locked_version
 assert_existing_matching_install_is_reused
 assert_stale_worker_is_replaced_from_cached_archive
+assert_non_executable_destination_is_restored
 assert_tampered_archive_worker_is_reinstalled
 assert_missing_archive_worker_triggers_reinstall
 assert_mismatched_archive_is_replaced

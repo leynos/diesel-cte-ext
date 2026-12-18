@@ -136,7 +136,7 @@ prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgt
 	printf 'pgtestkit %s %s\n' "$$version" "$$digest" > "$$stamp"; \
 	output="$(PG_WORKER_PATH)"; \
 	mkdir -p "$$(dirname "$$output")"; \
-	if [ ! -f "$$output" ] || ! cmp -s "$$worker" "$$output"; then \
+	if [ ! -x "$$output" ] || ! cmp -s "$$worker" "$$output"; then \
 		install -m 0755 "$$worker" "$$output"; \
 	fi
 
