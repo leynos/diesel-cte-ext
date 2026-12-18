@@ -227,6 +227,19 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   (`postgres-tests` 11 tests in 18.44 s, `msrv`, `build-test`) and run
   `50266145102` on `6efb5aa` (`postgres-tests` 11 tests in 20.87 s, `msrv`,
   `build-test`) passed.
+- [x] (2026-12-18) Addressed the formal review and Codex findings: ADR 0004's
+  status carries its acceptance date and summary; the ExecPlan uses past tense
+  for the previous dependency, refreshes the lockfile after the manifest change
+  and limits warm-time comparison to the same PostgreSQL version; the
+  postmortem matches that qualification; the assessment records the external
+  `agent-helper-scripts` vendoring script path, revision and invocation while
+  the vendored guides remain verbatim; `docs/users-guide.md` carries the
+  repository-owned Ubuntu 26.04 qualification. The worker contract tests were
+  split into an entry script with sourced support and case files (37, 282 and
+  333 lines), each within the 400-line limit, with `shellcheck -x` passing on
+  the entry script. Local gates passed and GitHub Actions run `50274005545` on
+  commit `2636da6` passed all jobs (`postgres-tests` 11 tests, `msrv`,
+  `build-test`); the split repair was revalidated before its follow-up push.
 
 ## Surprises & discoveries
 
