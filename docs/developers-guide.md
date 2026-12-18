@@ -317,7 +317,10 @@ guide's Ubuntu 26.04 gap was measured with the PostgreSQL 17.11.0 archive,
 which lacks a bundled `libxml2.so.2`; the current default 19.0.0 archive (and
 18.6.1) bundles that library and passes the preflight on Ubuntu 26.04, as
 verified in a container check. The lane stays on the verified image until
-upstream updates its host-image guidance.
+upstream updates its host-image guidance. Its test step receives the repository
+token as `GITHUB_TOKEN` because `postgresql_archive` lists theseus-rs releases
+through `api.github.com`, where unauthenticated shared runner IPs hit rate
+limits (HTTP 403).
 
 Before that run, `make test` pays for the trybuild tests' nested builds outside
 the timed run: it builds the test binaries with `cargo test --no-run`, then

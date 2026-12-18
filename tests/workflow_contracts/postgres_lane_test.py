@@ -92,8 +92,8 @@ def test_lane_prepares_the_worker_with_a_read_only_token() -> None:
     assert env.get("GITHUB_TOKEN") == "${{ github.token }}", env
 
 
-def test_lane_installs_tzdata_and_sets_tzdir() -> None:
-    """Embedded PostgreSQL needs a host timezone database on the runner."""
+def test_lane_installs_tzdata_and_sets_tzdir_and_token() -> None:
+    """Embedded PostgreSQL needs host tzdata and an authenticated release lookup."""
     job = _postgres_job()
     packages = _named_step(job, "Install PostgreSQL runtime and timezone packages")
     packages_run = str(packages.get("run", ""))
@@ -102,8 +102,9 @@ def test_lane_installs_tzdata_and_sets_tzdir() -> None:
 
     tests = _named_step(job, "Run PostgreSQL integration tests")
     env = tests.get("env")
-    assert isinstance(env, dict), "the PostgreSQL test step must set TZDIR"
+    assert isinstance(env, dict), "the PostgreSQL test step must set TZDIR and GITHUB_TOKEN"
     assert env.get("TZDIR") == "/usr/share/zoneinfo", env
+    assert env.get("GITHUB_TOKEN") == "${{ github.token }}", env
 
 
 def test_lane_sets_up_rust_with_mold_and_does_not_own_the_cache() -> None:

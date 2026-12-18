@@ -67,6 +67,11 @@ and provenance record live in
   and pass the preflight and start on Ubuntu 26.04, while 17.11.0 fails with
   both SONAMEs unresolved; the guide's known-gap wording is therefore
   archive-version specific rather than universal.
+- The users' guide's troubleshooting table and "Download rate limits" note
+  correctly advise setting `GITHUB_TOKEN` when runners hit GitHub rate limits.
+  CI run `50218666225` on commit `79332cc` failed all 11 PostgreSQL tests with
+  HTTP 403 from the theseus-rs release listing because the test step omitted
+  the token; the lane now passes the repository token to that step.
 
 ### Gaps and friction
 
@@ -294,13 +299,13 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 457 lines and removed 195 lines.
+- Tracked non-documentation changes added 461 lines and removed 195 lines.
   Representative harness and infrastructure changes: `Makefile` +4 net (30
   added, 26 removed); `tests/prepare_pg_worker_makefile.sh` +30 net; the new
-  `postgres_lane_test.py` +142 lines; `tests/postgres_recursive.rs` +46 net
-  (two new UTC tests plus the import move); `ci.yml` +34 net. Repository-owned
+  `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +46 net
+  (two new UTC tests plus the import move); `ci.yml` +37 net. Repository-owned
   documentation outside the vendored guides (including this postmortem, the
-  ExecPlan and ADR 0004) added 1161 lines and removed 86.
+  ExecPlan and ADR 0004) added 1169 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's

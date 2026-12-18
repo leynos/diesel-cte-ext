@@ -72,6 +72,9 @@ jobs:
       - name: Run PostgreSQL integration tests
         env:
           TZDIR: /usr/share/zoneinfo
+          # postgresql_archive resolves the default PostgreSQL release through
+          # api.github.com; shared runner IPs hit unauthenticated rate limits.
+          GITHUB_TOKEN: ${{ github.token }}
         run: make test-postgres
   build-test:
     runs-on: ubuntu-latest
