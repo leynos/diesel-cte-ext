@@ -53,13 +53,14 @@ per test process with a template-cloned database per test, and verifies Diesel's
 database whose default timezone is non-UTC.
 
 `make prepare-pg-worker` reads the locked `pgtestkit` version from
-`cargo metadata --locked`, caches that release archive in
-`target/pgtestkit-<version>` with `cargo binstall`, and checks the sibling
-`pgtestkit --version` and a worker digest stamp before installing the archive's
-`pg_worker` to `PG_WORKER_PATH` (default `target/pg_worker`, or a custom
-filename when overridden). `make test` and `make test-postgres` export
-`PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests`
-pull-request job runs `make test-postgres` on `ubuntu-24.04`.
+`cargo metadata --locked`, serializes cache preparation with an exclusive lock,
+caches that release archive in `target/pgtestkit-<version>` with
+`cargo binstall`, and checks the sibling `pgtestkit --version` and a worker
+digest stamp before atomically installing the archive's `pg_worker` to
+`PG_WORKER_PATH` (default `target/pg_worker`, or a custom filename when
+overridden). `make test` and `make test-postgres` export `PG_EMBEDDED_WORKER`
+and `PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests` pull-request job runs
+`make test-postgres` on `ubuntu-24.04`.
 
 The upstream users' and v0.9.0 migration guides are vendored from tag `v0.9.0`
 at commit `30f421f5ffa9647fd730bff33cf708223d4b7815`, with provenance in

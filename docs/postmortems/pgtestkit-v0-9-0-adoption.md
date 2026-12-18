@@ -161,8 +161,9 @@ the numbers below are from those records.
 
 `make prepare-pg-worker` changed from building the locked `pg_worker` from
 source to caching the release archive for the locked `pgtestkit` version in
-`target/pgtestkit-<version>`, verifying the sibling `pgtestkit --version` and a
-worker digest stamp, and copying the archive worker to `PG_WORKER_PATH`.
+`target/pgtestkit-<version>` under an exclusive lock, verifying the sibling
+`pgtestkit --version` and a worker digest stamp, and atomically copying the
+archive worker to `PG_WORKER_PATH`.
 
 | Measurement (one run per scenario) | Baseline (source build)           | Adopted (archive install)                              |
 | ---------------------------------- | --------------------------------- | ------------------------------------------------------ |
@@ -317,14 +318,14 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 642 lines and removed 196 lines.
-  Representative harness and infrastructure changes: `Makefile` +28 net (57
-  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +155 net; the new
+- Tracked non-documentation changes added 705 lines and removed 196 lines.
+  Representative harness and infrastructure changes: `Makefile` +43 net (72
+  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +203 net; the new
   `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +77 net
   (two new UTC tests, their non-UTC database default precondition, plus the
   import move); `ci.yml` +37 net. Repository-owned documentation outside the
   vendored guides (including this postmortem, the ExecPlan, ADR 0004 and the
-  committed benchmark records) added 1341 lines and removed 86.
+  committed benchmark records) added 1358 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's

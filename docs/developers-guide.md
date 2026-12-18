@@ -334,8 +334,9 @@ tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
 The `prepare-pg-worker` recipe validates that `cargo metadata --locked`
-returned a `pgtestkit` version, then reuses
-`target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
+returned a `pgtestkit` version, takes an exclusive `flock` on
+`target/.pgtestkit-<version>.lock` so concurrent preparations serialize, then
+reuses `target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
 `pgtestkit --version` reports that exact version and the worker digest matches
 the install stamp written after a verified archive install. Otherwise it
 removes that versioned directory and installs the release archive with:
@@ -345,15 +346,16 @@ cargo binstall --no-confirm --install-path "target/pgtestkit-<version>" \
   --strategies crate-meta-data "pgtestkit@=<version>"
 ```
 
-After verification it writes the stamp, fails when the version is wrong or
-`pg_worker` is absent from the archive, and installs the archive worker to
-`PG_WORKER_PATH` unless the destination is executable and already has identical
-contents. The default destination is `target/pg_worker`; overriding
-`PG_WORKER_PATH` with a different filename copies the verified worker to that
-exact path. Run `make test-prepare-pg-worker` to exercise success, reuse, stale
-or non-executable destination replacement, tampered or missing archive worker
-reinstall, version mismatch, custom worker filename, metadata failure and
-failed-download paths with fake tooling.
+After verification it writes the stamp atomically, fails when the version is
+wrong or `pg_worker` is absent from the archive, and installs the archive
+worker atomically to `PG_WORKER_PATH` unless the destination is executable and
+already has identical contents. The default destination is `target/pg_worker`;
+overriding `PG_WORKER_PATH` with a different filename copies the verified
+worker to that exact path. Run `make test-prepare-pg-worker` to exercise
+success, reuse, stale or non-executable destination replacement, tampered or
+missing archive worker reinstall, version mismatch, custom worker filename,
+concurrent preparations, metadata failure and failed-download paths with fake
+tooling.
 
 For the focused PostgreSQL integration test, run:
 

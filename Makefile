@@ -99,10 +99,19 @@ prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgt
 		jq -r 'first(.packages[] | select(.name == "pgtestkit") | .version)' \
 	)"; \
 	test -n "$$version"; \
+	mkdir -p "$(CURDIR)/target"; \
+	lock="$(CURDIR)/target/.pgtestkit-$$version.lock"; \
+	exec 9>"$$lock"; \
+	if ! flock -w 900 9; then \
+		printf 'timed out waiting for pgtestkit release lock %s\n' "$$lock" >&2; \
+		exit 1; \
+	fi; \
 	release_dir="$(CURDIR)/target/pgtestkit-$$version"; \
 	testkit="$$release_dir/pgtestkit"; \
 	worker="$$release_dir/pg_worker"; \
 	stamp="$$release_dir/.install-stamp"; \
+	tmp=""; \
+	trap 'if [ -n "$$tmp" ]; then rm -f "$$tmp"; fi' EXIT HUP INT TERM; \
 	needs_install=0; \
 	if [ ! -x "$$testkit" ] || [ ! -x "$$worker" ]; then \
 		needs_install=1; \
@@ -133,11 +142,17 @@ prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgt
 		exit 1; \
 	fi; \
 	digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
-	printf 'pgtestkit %s %s\n' "$$version" "$$digest" > "$$stamp"; \
+	tmp="$$release_dir/.install-stamp.tmp.$$$$"; \
+	printf 'pgtestkit %s %s\n' "$$version" "$$digest" > "$$tmp"; \
+	mv -f "$$tmp" "$$stamp"; \
+	tmp=""; \
 	output="$(PG_WORKER_PATH)"; \
 	mkdir -p "$$(dirname "$$output")"; \
 	if [ ! -x "$$output" ] || ! cmp -s "$$worker" "$$output"; then \
-		install -m 0755 "$$worker" "$$output"; \
+		tmp="$$(mktemp "$$(dirname "$$output")/.pg_worker.XXXXXX")"; \
+		install -m 0755 "$$worker" "$$tmp"; \
+		mv -f "$$tmp" "$$output"; \
+		tmp=""; \
 	fi
 
 test-prepare-pg-worker: ## Test pg_worker release installation and version checks

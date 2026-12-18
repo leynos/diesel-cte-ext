@@ -20,9 +20,11 @@ mkdir -p "$fake_bin" "$workspace"
 : "${PG_WORKER_TEST_INSTALLED_VERSION=}"
 : "${PG_WORKER_TEST_NO_WORKER=}"
 : "${PG_WORKER_TEST_BUILD_TARGET=}"
+: "${PG_WORKER_TEST_BINSTALL_DELAY=}"
 export PG_WORKER_TEST_JQ_OUTPUT PG_WORKER_TEST_JQ_FAIL PG_WORKER_TEST_FAIL_FETCH
 export PG_WORKER_TEST_FAIL_BINSTALL PG_WORKER_TEST_INSTALLED_VERSION
 export PG_WORKER_TEST_NO_WORKER PG_WORKER_TEST_BUILD_TARGET
+export PG_WORKER_TEST_BINSTALL_DELAY
 
 cat > "$fake_bin/cargo" << 'EOF'
 #!/usr/bin/env bash
@@ -78,6 +80,10 @@ case "$1" in
       exit 64
     fi
     installed_version="${PG_WORKER_TEST_INSTALLED_VERSION:-$package_version}"
+
+    if [ -n "${PG_WORKER_TEST_BINSTALL_DELAY:-}" ]; then
+      sleep "$PG_WORKER_TEST_BINSTALL_DELAY"
+    fi
 
     mkdir -p "$install_path"
     cat > "$install_path/pgtestkit" << SCRIPT
@@ -305,6 +311,47 @@ assert_custom_worker_filename_is_installed() {
   assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
 }
 
+assert_concurrent_preparations_are_serialized() {
+  local output_a="$scratch/output/concurrent-a/pg_worker"
+  local output_b="$scratch/output/concurrent-b/pg_worker"
+  local archive_dir
+  local first_pid second_pid
+  local attempts binstall_count
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  : > "$log_file"
+  PG_WORKER_TEST_BINSTALL_DELAY=1 \
+    run_make PG_WORKER_PATH="$output_a" prepare-pg-worker >/dev/null &
+  first_pid=$!
+  attempts=0
+  while ! grep -F -- 'cargo binstall' "$log_file" >/dev/null 2>&1; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 200 ]; then
+      printf 'first concurrent preparation did not start binstall\n' >&2
+      wait "$first_pid" || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+  PG_WORKER_TEST_BINSTALL_DELAY=1 \
+    run_make PG_WORKER_PATH="$output_b" prepare-pg-worker >/dev/null &
+  second_pid=$!
+  wait "$first_pid"
+  wait "$second_pid"
+
+  binstall_count="$(grep -c -F -- 'cargo binstall' "$log_file" || true)"
+  if [ "$binstall_count" != "1" ]; then
+    printf 'expected one concurrent binstall, saw %s\n' "$binstall_count" >&2
+    cat "$log_file" >&2
+    exit 1
+  fi
+  test -x "$output_a"
+  test -x "$output_b"
+  assert_same_file "$archive_dir/pg_worker" "$output_a"
+  assert_same_file "$archive_dir/pg_worker" "$output_b"
+}
+
 assert_fetch_target_and_failed_fetch() {
   local output_path="$scratch/output/fetch/pg_worker"
   reset_release_cache
@@ -428,6 +475,7 @@ assert_tampered_archive_worker_is_reinstalled
 assert_missing_archive_worker_triggers_reinstall
 assert_mismatched_archive_is_replaced
 assert_custom_worker_filename_is_installed
+assert_concurrent_preparations_are_serialized
 assert_fetch_target_and_failed_fetch
 assert_empty_version_stops_before_binstall
 assert_bad_jq_lookup_stops_before_binstall

@@ -299,17 +299,17 @@ paying the cost of starting a new server for every test.
 
 Use `make test` for the normal workflow. The PostgreSQL test recipes run
 `prepare-pg-worker`, which caches the release archive matching the locked
-`pgtestkit` version in `target/pgtestkit-<version>`, verifies that version and
-the archive worker digest, and copies `pg_worker` to `PG_WORKER_PATH` (by
-default `target/pg_worker`). The recipes then export `PG_EMBEDDED_WORKER` and
-`PG_EMBED_ROOT=target/pg-embed`. Under that project-local derived root,
-`pgtestkit` creates a shared install tree and a per-cluster data slot with its
-own lock and password file, sweeps slots whose owner has exited, and isolates
-concurrent test processes. Override `PG_EMBED_ROOT` to place the root
-elsewhere, or override `PG_WORKER_PATH` to place the worker under another
-filename; the verified archive worker is installed at that exact path.
-`make test-postgres` runs only the PostgreSQL integration tests through the
-same worker and root setup.
+`pgtestkit` version in `target/pgtestkit-<version>` under an exclusive lock,
+verifies that version and the archive worker digest, and atomically copies
+`pg_worker` to `PG_WORKER_PATH` (by default `target/pg_worker`). The recipes
+then export `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`. Under
+that project-local derived root, `pgtestkit` creates a shared install tree and
+a per-cluster data slot with its own lock and password file, sweeps slots whose
+owner has exited, and isolates concurrent test processes. Override
+`PG_EMBED_ROOT` to place the root elsewhere, or override `PG_WORKER_PATH` to
+place the worker under another filename; the verified archive worker is
+installed at that exact path. `make test-postgres` runs only the PostgreSQL
+integration tests through the same worker and root setup.
 
 Every `pgtestkit` cluster lifecycle, including unprivileged runs, launches
 `pg_worker`. When bypassing `make test`, run `make prepare-pg-worker` first and
@@ -317,7 +317,8 @@ either put `target` on `PATH` or set
 `PG_EMBEDDED_WORKER="$PWD/target/pg_worker"`. `make prepare-pg-worker` requires
 `cargo-binstall` and network access on a first run; later runs reuse the
 verified versioned cache in `target/` and replace a missing, non-executable or
-differing destination worker.
+differing destination worker. Concurrent preparations serialize on the release
+lock file in `target/`.
 
 The suite deliberately does not use an external PostgreSQL test URL. Embedded
 PostgreSQL keeps local, Continuous Integration, and sandboxed agent runs on the

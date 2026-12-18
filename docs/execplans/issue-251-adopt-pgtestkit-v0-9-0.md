@@ -195,6 +195,15 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   including coverage and workflow contracts. The local `make test` after the
   non-executable destination fix passed all targets with 11 PostgreSQL tests in
   3.12 s, and the CodeRabbit CLI review reported zero findings.
+- [x] (2026-12-18) Addressed the original-issue reassessment finding:
+  `prepare-pg-worker` now serializes release-cache preparation with an exclusive
+  `flock` on `target/.pgtestkit-<version>.lock`, writes the install stamp via
+  rename, and installs the destination worker atomically via a temporary file
+  and rename. `tests/prepare_pg_worker_makefile.sh` adds a coordinated
+  two-process concurrency case and confirms one `cargo binstall` for the shared
+  cold cache. `make test-prepare-pg-worker`, `make check-fmt`,
+  `make markdownlint`, `make lint`, `make typecheck` and `make test` (11
+  PostgreSQL tests in 3.10 s) passed after the change.
 
 ## Surprises & discoveries
 
@@ -261,15 +270,16 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   2026-12-17, implementation agent.
 
 - Decision: Provision `pg_worker` from the release archive with `cargo binstall`
-  into a versioned `target/pgtestkit-<version>` cache, verify the installed
-  archive's `pgtestkit --version` against the locked `pgtestkit` version, stamp
-  the archive worker digest, and copy the archive worker to `PG_WORKER_PATH`
-  when the destination differs. Rationale: the issue prefers the release
-  archive and asks for a version check rather than convention; `pg_worker`
-  exposes no version flag at 0.9.0, and binding reuse to the digest and
-  destination contents prevents a stale worker from passing the check while
-  preserving a custom `PG_WORKER_PATH` filename. Date/Author: 2026-12-18,
-  implementation agent.
+  into a versioned `target/pgtestkit-<version>` cache under an exclusive
+  `flock`, verify the installed archive's `pgtestkit --version` against the
+  locked `pgtestkit` version, stamp the archive worker digest, and atomically
+  install the archive worker to `PG_WORKER_PATH` when the destination differs.
+  Rationale: the issue prefers the release archive and asks for a version check
+  rather than convention; `pg_worker` exposes no version flag at 0.9.0, binding
+  reuse to the digest and destination contents prevents a stale worker from
+  passing the check, and serialization with atomic replacement prevents
+  concurrent preparations from deleting or exposing partial installations.
+  Date/Author: 2026-12-18, implementation agent.
 
 - Decision: Replace the unique per-invocation `PG_RUNTIME_DIR`/`PG_DATA_DIR`
   run base with `PG_EMBED_ROOT=target/pg-embed`. Rationale: 0.9.0's derived
@@ -390,13 +400,14 @@ sequentially. No destructive global state is changed.
 
 Adopted `pgtestkit` 0.9.0 as the dev-only embedded-PostgreSQL harness. The
 dependency, import paths (`pgtestkit::fixtures::shared_cluster_handle` and root
-re-exports), worker provisioning (versioned release-archive cache via
+re-exports), worker provisioning (locked versioned release-archive cache via
 `cargo binstall`, sibling `pgtestkit --version` check, worker digest stamp and
-content-bound destination install), derived `PG_EMBED_ROOT` layout, mutation
-workflow setup and a pull-request `postgres-tests` CI job on `ubuntu-24.04` are
-in place. The unique `PG_RUNTIME_DIR`/`PG_DATA_DIR` run base, `PG_PASSWORD`
-workflow pin, source worker build and profile mapping were retired. The library
-MSRV check at Rust 1.86 and the library dependency graph are unchanged.
+atomic content-bound destination install), derived `PG_EMBED_ROOT` layout,
+mutation workflow setup and a pull-request `postgres-tests` CI job on
+`ubuntu-24.04` are in place. The unique `PG_RUNTIME_DIR`/`PG_DATA_DIR` run base,
+`PG_PASSWORD` workflow pin, source worker build and profile mapping were
+retired. The library MSRV check at Rust 1.86 and the library dependency graph
+are unchanged.
 
 Measured outcomes and limitations are recorded in
 [`docs/pgtestkit-adoption-assessment.md`](../pgtestkit-adoption-assessment.md)
