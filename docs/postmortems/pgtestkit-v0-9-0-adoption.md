@@ -339,8 +339,8 @@ Excluding generated vendored guides and the lockfile:
   non-UTC database default precondition, plus the import move and module
   header); `ci.yml` +37 net. Repository-owned documentation outside the
   vendored guides (including this postmortem, the ExecPlan, ADR 0004 and the
-  committed benchmark records) added 1427 lines and removed 72 (473 and 220
-  added in the ExecPlan and assessment; 456 added in this postmortem).
+  committed benchmark records) added 1428 lines and removed 72 (473 and 220
+  added in the ExecPlan and assessment; 455 added in this postmortem).
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
