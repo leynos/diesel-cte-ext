@@ -7,12 +7,22 @@ trap 'rm -rf "$scratch"' EXIT
 
 fake_bin="$scratch/bin"
 workspace="$scratch/workspace"
-manifest_dir="$scratch/pg-embed-setup-unpriv"
 log_file="$scratch/calls.log"
-manifest_path="$manifest_dir/Cargo.toml"
+stderr_file="$scratch/stderr.log"
 
-mkdir -p "$fake_bin" "$workspace" "$manifest_dir"
-touch "$log_file" "$manifest_path"
+mkdir -p "$fake_bin" "$workspace"
+: > "$log_file"
+
+: "${PG_WORKER_TEST_JQ_OUTPUT=0.9.0}"
+: "${PG_WORKER_TEST_JQ_FAIL=}"
+: "${PG_WORKER_TEST_FAIL_FETCH=}"
+: "${PG_WORKER_TEST_FAIL_BINSTALL=}"
+: "${PG_WORKER_TEST_INSTALLED_VERSION=}"
+: "${PG_WORKER_TEST_NO_WORKER=}"
+: "${PG_WORKER_TEST_BUILD_TARGET=}"
+export PG_WORKER_TEST_JQ_OUTPUT PG_WORKER_TEST_JQ_FAIL PG_WORKER_TEST_FAIL_FETCH
+export PG_WORKER_TEST_FAIL_BINSTALL PG_WORKER_TEST_INSTALLED_VERSION
+export PG_WORKER_TEST_NO_WORKER PG_WORKER_TEST_BUILD_TARGET
 
 cat > "$fake_bin/cargo" << 'EOF'
 #!/usr/bin/env bash
@@ -28,56 +38,60 @@ case "$1" in
     fi
     ;;
   metadata)
-    printf '{"packages":[{"name":"pg-embed-setup-unpriv","manifest_path":"%s"}]}\n' \
-      "$PG_WORKER_TEST_MANIFEST"
+    printf '{"packages":[{"name":"pgtestkit","version":"0.9.0"}]}\n'
     ;;
-  build)
-    manifest_path=
-    profile=
-    target_dir=
+  binstall)
+    install_path=
+    package=
     while [ "$#" -gt 0 ]; do
       case "$1" in
-        --manifest-path)
+        --install-path)
           shift
-          manifest_path="$1"
+          install_path="$1"
           ;;
-        --profile)
+        --strategies)
           shift
-          profile="$1"
           ;;
-        --target-dir)
-          shift
-          target_dir="$1"
+        --no-confirm)
+          ;;
+        *)
+          package="$1"
           ;;
       esac
       shift
     done
 
-    if [ ! -f "$manifest_path" ]; then
-      printf 'manifest does not exist: %s\n' "$manifest_path" >&2
+    if [ -z "$install_path" ] || [ -z "$package" ]; then
+      printf 'incomplete binstall invocation: install_path=%s package=%s\n' \
+        "$install_path" "$package" >&2
       exit 65
     fi
 
-    if [ "${PG_WORKER_TEST_FAIL_BUILD:-}" = "1" ]; then
-      printf 'forced pg_worker build failure\n' >&2
+    if [ "${PG_WORKER_TEST_FAIL_BINSTALL:-}" = "1" ]; then
+      printf 'forced binstall failure\n' >&2
       exit 66
     fi
 
-    case "$profile" in
-      dev | test)
-        build_dir=debug
-        ;;
-      release | bench)
-        build_dir=release
-        ;;
-      *)
-        build_dir="$profile"
-        ;;
-    esac
+    package_version="${package#pgtestkit@=}"
+    if [ "$package_version" = "$package" ]; then
+      printf 'unexpected binstall package spec: %s\n' "$package" >&2
+      exit 64
+    fi
+    installed_version="${PG_WORKER_TEST_INSTALLED_VERSION:-$package_version}"
 
-    mkdir -p "$target_dir/$build_dir"
-    printf 'pg_worker built with profile %s\n' "$profile" > "$target_dir/$build_dir/pg_worker"
-    chmod 0755 "$target_dir/$build_dir/pg_worker"
+    mkdir -p "$install_path"
+    cat > "$install_path/pgtestkit" << SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'pgtestkit %s\n' '$installed_version'
+SCRIPT
+    chmod 0755 "$install_path/pgtestkit"
+
+    if [ "${PG_WORKER_TEST_NO_WORKER:-}" != "1" ]; then
+      printf 'fake pg_worker from pgtestkit %s\n' "$package_version" \
+        > "$install_path/pg_worker"
+      chmod 0755 "$install_path/pg_worker"
+    fi
     ;;
   *)
     printf 'unexpected cargo invocation: %s\n' "$*" >&2
@@ -91,46 +105,18 @@ cat > "$fake_bin/jq" << 'EOF'
 set -euo pipefail
 
 cat >/dev/null
-if [ "${PG_WORKER_TEST_EMPTY_MANIFEST:-}" = "1" ]; then
-  exit 0
-fi
 if [ "${PG_WORKER_TEST_JQ_FAIL:-}" = "1" ]; then
   exit 22
 fi
-printf '%s\n' "${PG_WORKER_TEST_MANIFEST_OUTPUT:-$PG_WORKER_TEST_MANIFEST}"
+printf '%s\n' "$PG_WORKER_TEST_JQ_OUTPUT"
 EOF
 
-cat > "$fake_bin/install" << 'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-if [ "$1" = "-m" ]; then
-  mode="$2"
-  shift 2
-else
-  mode=0755
-fi
-
-source_path="$1"
-destination_path="$2"
-
-printf 'install %s %s\n' "$source_path" "$destination_path" >> "$PG_WORKER_TEST_LOG"
-cp "$source_path" "$destination_path"
-chmod "$mode" "$destination_path"
-EOF
-
-chmod 0755 "$fake_bin/cargo" "$fake_bin/jq" "$fake_bin/install"
+chmod 0755 "$fake_bin/cargo" "$fake_bin/jq"
 
 run_make() {
   PATH="$fake_bin:$PATH" \
     PG_WORKER_TEST_LOG="$log_file" \
-    PG_WORKER_TEST_MANIFEST="$manifest_path" \
-    PG_WORKER_TEST_MANIFEST_OUTPUT="${PG_WORKER_TEST_MANIFEST_OUTPUT:-}" \
-    PG_WORKER_TEST_EMPTY_MANIFEST="${PG_WORKER_TEST_EMPTY_MANIFEST:-}" \
-    PG_WORKER_TEST_JQ_FAIL="${PG_WORKER_TEST_JQ_FAIL:-}" \
-    PG_WORKER_TEST_FAIL_BUILD="${PG_WORKER_TEST_FAIL_BUILD:-}" \
-    PG_WORKER_TEST_FAIL_FETCH="${PG_WORKER_TEST_FAIL_FETCH:-}" \
-    CARGO_BUILD_TARGET="${PG_WORKER_TEST_BUILD_TARGET:-}" \
+    CARGO_BUILD_TARGET="$PG_WORKER_TEST_BUILD_TARGET" \
     make -f "$repo_root/Makefile" CURDIR="$workspace" "$@"
 }
 
@@ -154,104 +140,64 @@ assert_log_excludes() {
   fi
 }
 
-assert_profile_installs_from() {
-  local profile="$1"
-  local expected_build_dir="$2"
-  local output_path="$scratch/output/$profile/pg_worker"
+write_existing_install() {
+  local output_path="$1"
+  local installed_version="$2"
+  local output_dir
+  output_dir="$(dirname "$output_path")"
 
-  : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
-  run_make PG_WORKER_PROFILE="$profile" PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
-
-  test -x "$output_path"
-  assert_log_contains "cargo build --locked --manifest-path $manifest_path --bin pg_worker --profile $profile"
-  assert_log_contains "install $workspace/target/$expected_build_dir/pg_worker $output_path"
+  mkdir -p "$output_dir"
+  cat > "$output_dir/pgtestkit" << EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'pgtestkit %s\n' '$installed_version'
+EOF
+  chmod 0755 "$output_dir/pgtestkit"
+  printf 'existing pg_worker\n' > "$output_path"
+  chmod 0755 "$output_path"
 }
 
-assert_default_profile_installs_from_debug() {
+assert_default_install_uses_locked_version() {
   local output_path="$scratch/output/default/pg_worker"
+  local output_dir
+  output_dir="$(dirname "$output_path")"
 
   : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
   run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
 
   test -x "$output_path"
-  assert_log_contains "cargo build --locked --manifest-path $manifest_path --bin pg_worker --profile dev"
-  assert_log_contains "install $workspace/target/debug/pg_worker $output_path"
-}
-
-assert_empty_manifest_stops_before_build() {
-  local output_path="$scratch/output/empty-manifest/pg_worker"
-
-  : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
-  if PG_WORKER_TEST_EMPTY_MANIFEST=1 run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
-    printf 'expected prepare-pg-worker to fail with an empty manifest_path\n' >&2
-    exit 1
-  fi
-
-  assert_log_contains 'cargo metadata --format-version 1 --locked'
-  assert_log_excludes 'cargo build'
-  assert_log_excludes 'install '
-  test ! -e "$output_path"
-}
-
-assert_bad_jq_lookup_stops_before_build() {
-  local output_path="$scratch/output/bad-jq/pg_worker"
-
-  : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
-  if PG_WORKER_TEST_JQ_FAIL=1 run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
-    printf 'expected prepare-pg-worker to fail when jq lookup fails\n' >&2
-    exit 1
-  fi
-
-  assert_log_contains 'cargo metadata --format-version 1 --locked'
-  assert_log_excludes 'cargo build'
-  assert_log_excludes 'install '
-  test ! -e "$output_path"
-}
-
-assert_missing_manifest_stops_before_install() {
-  local missing_manifest="$scratch/missing/Cargo.toml"
-  local output_path="$scratch/output/missing-manifest/pg_worker"
-
-  : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
-  if PG_WORKER_TEST_MANIFEST_OUTPUT="$missing_manifest" \
-    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
-    printf 'expected prepare-pg-worker to fail when manifest_path is missing\n' >&2
-    exit 1
-  fi
-
-  assert_log_contains "cargo build --locked --manifest-path $missing_manifest --bin pg_worker --profile dev"
-  assert_log_excludes 'install '
-  test ! -e "$output_path"
-}
-
-assert_failed_build_stops_before_install() {
-  local output_path="$scratch/output/failed-build/pg_worker"
-
-  : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
-  if PG_WORKER_TEST_FAIL_BUILD=1 run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
-    printf 'expected prepare-pg-worker to fail when cargo build fails\n' >&2
-    exit 1
-  fi
-
-  assert_log_contains "cargo build --locked --manifest-path $manifest_path --bin pg_worker --profile dev"
-  assert_log_excludes 'install '
-  test ! -e "$output_path"
-}
-
-assert_fetch_runs_first_and_a_failed_fetch_stops_before_anything_builds() {
-  local output_path="$scratch/output/failed-fetch/pg_worker"
-
-  : > "$log_file"
-  mkdir -p "$(dirname "$output_path")"
-  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
-  # An unset or empty CARGO_BUILD_TARGET fetches for the host; a set one for it.
+  test -x "$output_dir/pgtestkit"
   test "$(head -n 1 "$log_file")" = 'cargo fetch --locked --target host-tuple'
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_contains "cargo binstall --no-confirm --install-path $output_dir/ --strategies crate-meta-data pgtestkit@=0.9.0"
+}
+
+assert_existing_matching_install_is_reused() {
+  local output_path="$scratch/output/reuse/pg_worker"
+
+  write_existing_install "$output_path" 0.9.0
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_excludes 'cargo binstall'
+}
+
+assert_mismatched_install_is_replaced() {
+  local output_path="$scratch/output/mismatch/pg_worker"
+  local output_dir
+  output_dir="$(dirname "$output_path")"
+
+  write_existing_install "$output_path" 0.8.0
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  assert_log_contains "cargo binstall --no-confirm --install-path $output_dir/ --strategies crate-meta-data pgtestkit@=0.9.0"
+  test "$("$output_dir/pgtestkit" --version)" = 'pgtestkit 0.9.0'
+}
+
+assert_fetch_target_and_failed_fetch() {
+  local output_path="$scratch/output/fetch/pg_worker"
 
   : > "$log_file"
   PG_WORKER_TEST_BUILD_TARGET=aarch64-unknown-linux-gnu \
@@ -260,22 +206,106 @@ assert_fetch_runs_first_and_a_failed_fetch_stops_before_anything_builds() {
     'cargo fetch --locked --target aarch64-unknown-linux-gnu'
 
   : > "$log_file"
-  if PG_WORKER_TEST_FAIL_FETCH=1 run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
+  if PG_WORKER_TEST_FAIL_FETCH=1 \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
     printf 'expected prepare-pg-worker to fail when cargo fetch fails\n' >&2
     exit 1
   fi
   assert_log_contains 'cargo fetch --locked'
   assert_log_excludes 'cargo metadata'
-  assert_log_excludes 'cargo build'
+  assert_log_excludes 'cargo binstall'
 }
 
-assert_default_profile_installs_from_debug
-assert_fetch_runs_first_and_a_failed_fetch_stops_before_anything_builds
-assert_profile_installs_from release release
-assert_profile_installs_from test debug
-assert_profile_installs_from bench release
-assert_profile_installs_from custom custom
-assert_empty_manifest_stops_before_build
-assert_bad_jq_lookup_stops_before_build
-assert_missing_manifest_stops_before_install
-assert_failed_build_stops_before_install
+assert_empty_version_stops_before_binstall() {
+  local output_path="$scratch/output/empty-version/pg_worker"
+
+  : > "$log_file"
+  if PG_WORKER_TEST_JQ_OUTPUT="" \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
+    printf 'expected prepare-pg-worker to fail with an empty version\n' >&2
+    exit 1
+  fi
+
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_excludes 'cargo binstall'
+  test ! -e "$output_path"
+}
+
+assert_bad_jq_lookup_stops_before_binstall() {
+  local output_path="$scratch/output/bad-jq/pg_worker"
+
+  : > "$log_file"
+  if PG_WORKER_TEST_JQ_FAIL=1 \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
+    printf 'expected prepare-pg-worker to fail when jq lookup fails\n' >&2
+    exit 1
+  fi
+
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_excludes 'cargo binstall'
+  test ! -e "$output_path"
+}
+
+assert_failed_binstall_stops() {
+  local output_path="$scratch/output/failed-binstall/pg_worker"
+
+  : > "$log_file"
+  if PG_WORKER_TEST_FAIL_BINSTALL=1 \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
+    printf 'expected prepare-pg-worker to fail when cargo binstall fails\n' >&2
+    exit 1
+  fi
+
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_contains 'cargo binstall'
+  test ! -e "$output_path"
+}
+
+assert_post_install_version_mismatch_fails() {
+  local output_path="$scratch/output/version-mismatch/pg_worker"
+
+  : > "$log_file"
+  if PG_WORKER_TEST_INSTALLED_VERSION=0.8.0 \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker \
+    >/dev/null 2>"$stderr_file"; then
+    printf 'expected prepare-pg-worker to reject a version mismatch\n' >&2
+    exit 1
+  fi
+
+  if ! grep -F -- \
+    'pgtestkit version mismatch: expected pgtestkit 0.9.0, found pgtestkit 0.8.0' \
+    "$stderr_file" >/dev/null; then
+    printf 'expected version mismatch diagnostic, got:\n' >&2
+    cat "$stderr_file" >&2
+    exit 1
+  fi
+}
+
+assert_missing_worker_fails() {
+  local output_path="$scratch/output/missing-worker/pg_worker"
+
+  : > "$log_file"
+  if PG_WORKER_TEST_NO_WORKER=1 \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker \
+    >/dev/null 2>"$stderr_file"; then
+    printf 'expected prepare-pg-worker to fail without a pg_worker binary\n' >&2
+    exit 1
+  fi
+
+  if ! grep -F -- "pg_worker was not installed at $output_path" \
+    "$stderr_file" >/dev/null; then
+    printf 'expected missing worker diagnostic, got:\n' >&2
+    cat "$stderr_file" >&2
+    exit 1
+  fi
+}
+
+assert_default_install_uses_locked_version
+assert_existing_matching_install_is_reused
+assert_mismatched_install_is_replaced
+assert_fetch_target_and_failed_fetch
+assert_empty_version_stops_before_binstall
+assert_bad_jq_lookup_stops_before_binstall
+assert_failed_binstall_stops
+assert_post_install_version_mismatch_fails
+assert_missing_worker_fails
