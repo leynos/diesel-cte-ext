@@ -61,10 +61,23 @@ and provenance record live in
   does not help, and asks consumers to pin PostgreSQL Continuous Integration
   (CI) lanes to `ubuntu-24.04`. GitHub's `ubuntu-latest` resolved to
   `ubuntu-26.04` in this repository's CI run `50093220812` on 2026-12-17, so
-  the new `postgres-tests` job pins `ubuntu-24.04`.
+  the new `postgres-tests` job pins `ubuntu-24.04`. The guide measured that gap
+  with the PostgreSQL 17.11.0 archive. Our container check found that the later
+  18.6.1 and 19.0.0 archives bundle `libxml2.so.2` and `libgssapi_krb5.so.2`
+  and pass the preflight and start on Ubuntu 26.04, while 17.11.0 fails with
+  both SONAMEs unresolved; the guide's known-gap wording is therefore
+  archive-version specific rather than universal.
 
 ### Gaps and friction
 
+- **Archive-specific Ubuntu 26.04 guidance.** The users' guide's "Known gap:
+  Ubuntu 26.04" says the staged `postgres` cannot load there, but that was
+  measured with the PostgreSQL 17.11.0 archive; the 18.6.1 and 19.0.0 archives
+  bundle `libxml2.so.2` and `libgssapi_krb5.so.2` and run on Ubuntu 26.04 (see
+  "What worked" above). The wording led this adoption to assume the mutation
+  workflow on `ubuntu-latest` was blocked until a container check disproved it.
+  Tracked upstream as
+  [issue #534](https://github.com/leynos/pg-embed-setup-unpriv/issues/534).
 - **Cross-release upgrade path.** The published guides are per adjacent release
   (`v0-7-0`, `v0-8-0`, `v0-9-0`). The v0.9.0 guide addresses consumers on 0.8.0
   and does not link the intermediate guides; they were found through deep links
@@ -186,6 +199,14 @@ roots. The test binary's own reported times were 19.77 s cold and 3.62 s / 2.68
 s warm, so most of the warm difference is Cargo startup and the Makefile setup
 steps.
 
+In pull-request CI run `50209873509` (workflow run on commit `93157b1`), the new
+`postgres-tests` job took 2 minutes 21 seconds from job start (02:32:49 UTC)
+to completion (02:35:10 UTC) on `ubuntu-24.04`: checkout, Rust setup,
+`apt-get install tzdata libxml2 libgssapi-krb5-2`, `make prepare-pg-worker`, a
+cold-cache debug build of `postgres_recursive` and 15.91 s for the 11 tests.
+That duration includes runner setup and a cold compile; it is not comparable to
+the warm local timings above, and a cached build should be shorter.
+
 ### Interpretation and limitations
 
 - **Demonstrated:** Worker provisioning becomes seconds instead of a queued
@@ -199,10 +220,12 @@ steps.
   8.102 s cold full-suite run; network and shared-host load varied during these
   one-off cold runs.
 - **Not measured:** Release-profile builds, macOS/Windows, root-to-`nobody`
-  execution (local `sudo` requires a password), `cargo nextest`
+  execution on this host (local `sudo` requires a password; a rootless Podman
+  `ubuntu:26.04` run as root with `pg_worker` ran `initdb` and the server as
+  `nobody` and returned PostgreSQL 19.0 and `UTC`), `cargo nextest`
   process-per-test behaviour, `rstest-bdd` scenarios, and coverage-instrumented
-  PostgreSQL runs. The CI `postgres-tests` lane duration has not yet been
-  measured on GitHub Actions before the pull request run.
+  PostgreSQL runs. The CI `postgres-tests` lane has one measurement, the 2
+  minute 21 second job above.
 
 ## API flexibility and ergonomics
 
@@ -271,13 +294,13 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides, the lockfile and this postmortem:
 
-- Tracked non-documentation changes added 433 lines and removed 195 lines.
+- Tracked non-documentation changes added 459 lines and removed 195 lines.
   Representative harness and infrastructure changes: `Makefile` +4 net (30
   added, 26 removed); `tests/prepare_pg_worker_makefile.sh` +30 net; the new
-  `postgres_lane_test.py` +125 lines; `tests/postgres_recursive.rs` +46 net
-  (two new UTC tests plus the import move); `ci.yml` +33 net. Repository-owned
-  documentation outside the vendored guides (including this postmortem and the
-  ExecPlan) added 961 lines and removed 84.
+  `postgres_lane_test.py` +144 lines; `tests/postgres_recursive.rs` +46 net
+  (two new UTC tests plus the import move); `ci.yml` +34 net. Repository-owned
+  documentation outside the vendored guides (including this postmortem, the
+  ExecPlan and ADR 0004) added 1139 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -293,12 +316,15 @@ Excluding generated vendored guides, the lockfile and this postmortem:
 - Retained debt and limitations: the `smallvec 2.0.0-beta.4` pin must stay
   until upstream resolution changes; the worker alignment check is a sibling
   binary proxy; `make prepare-pg-worker` needs `cargo-binstall` and network
-  access on a first run; the mutation workflow's reusable workflow hard-codes
-  `ubuntu-latest`, which now resolves to Ubuntu 26.04 and cannot run the
-  prebuilt PostgreSQL archives (raised as
+  access on a first run; the mutation reusable workflow hard-codes
+  `ubuntu-latest`, which now resolves to Ubuntu 26.04 and offers no runner
+  input, so a caller pinning a pre-18.6.1 PostgreSQL archive cannot select
+  `ubuntu-24.04` (raised as
   [shared-actions issue #774](https://github.com/leynos/shared-actions/issues/774));
-  root-mode execution was not verified locally; the CI `postgres-tests` job
-  itself has not run before the pull request.
+  the default 19.0.0 archive runs on Ubuntu 26.04 in our container check;
+  root-mode execution was not verified as a normal host user; the CI
+  `postgres-tests` job passed once on commit `93157b1` (11 tests, 15.91 s) and
+  the mutation workflow has not been run on GitHub-hosted Ubuntu 26.04.
 
 ## Upstream recommendations
 
@@ -334,14 +360,29 @@ Excluding generated vendored guides, the lockfile and this postmortem:
 4. **Mutation workflow runner image** —
    [shared-actions#774](https://github.com/leynos/shared-actions/issues/774).
    Observed: `mutation-cargo.yml` hard-codes `runs-on: ubuntu-latest`, which
-   resolved to `ubuntu-26.04` in CI run `50093220812`; pgtestkit 0.9.0's
-   runtime preflight cannot load the prebuilt PostgreSQL archives there because
-   `libxml2.so.2` is absent. Affected boundary: reusable workflow runner
-   selection. Example: a caller passing `extra-args: "--all-features"` and
-   `setup-commands` to install `pg_worker`; the mutants job would fail with
-   `RuntimeIncompatible`. Impact: medium for PostgreSQL-using callers.
-   Direction: add a `runs-on` input (default `ubuntu-latest`) so callers can
-   select `ubuntu-24.04`.
+   resolved to `ubuntu-26.04` in CI run `50093220812`. The upstream guide's
+   Ubuntu 26.04 gap was measured against PostgreSQL 17.11.0, whose archive
+   leaves `libxml2.so.2` and `libgssapi_krb5.so.2` unresolved there; the
+   current default 19.0.0 archive (and 18.6.1) bundles both libraries and
+   passes the preflight, so the mutation baseline is not blocked at the current
+   default. Affected boundary: reusable workflow runner selection. Example: a
+   caller pinning `PG_VERSION_REQ==17.11.0` cannot select `ubuntu-24.04` for
+   mutation runs. Impact: low for callers on the default archive, medium for
+   callers pinning older archives. Direction: add a `runs-on` input (default
+   `ubuntu-latest`) so callers can select `ubuntu-24.04`.
+5. **Ubuntu 26.04 known-gap wording** —
+   [pg-embed-setup-unpriv#534](https://github.com/leynos/pg-embed-setup-unpriv/issues/534).
+   Observed: the users' guide's "Known gap: Ubuntu 26.04" and supported-host
+   table say the staged `postgres` cannot load on Ubuntu 26.04; that was
+   measured with the PostgreSQL 17.11.0 archive, whereas the 18.6.1 and 19.0.0
+   archives bundle `libxml2.so.2` and `libgssapi_krb5.so.2`, pass the preflight
+   and start on Ubuntu 26.04. Affected boundary: host-image documentation and
+   consumers' CI image choice. Reproduction: run `ldd` on the staged
+   executables of each archive in a bare `ubuntu:26.04` container, or run
+   `pgtestkit` setup with `PG_VERSION_REQ==19.0.0` and `TZDIR` set. Impact:
+   medium/low; causes unnecessary CI pins and misleads mutation-runner
+   planning. Direction: qualify the gap by archive version and update the
+   supported-host table.
 
 Related existing upstream reports that informed the evaluation: async database
 helpers (#515), shared-cluster nextest investigation (#517), transient retry

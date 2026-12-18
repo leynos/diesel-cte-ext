@@ -296,7 +296,9 @@ the `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
 re-exports.
 
 The fixture architecture is recorded in
-[`docs/adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md`](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md).
+[`docs/adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md`](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md)
+and the 0.9.0 adoption in
+[ADR 0004](adrs/adr-0004-adopt-pgtestkit-0-9-0-for-embedded-postgresql-tests.md).
 
 Use `make test` for the supported local test workflow. `prepare-pg-worker`
 reads the locked `pgtestkit` version from `cargo metadata --locked`, installs
@@ -309,9 +311,13 @@ creates the shared install tree and per-cluster data slots, sweeping dead slots
 and isolating concurrent test processes. `make test-postgres` runs only
 `tests/postgres_recursive.rs` through the same setup; the CI `postgres-tests`
 job uses it so the PostgreSQL tests execute on pull requests outside
-`cfg(coverage)`. That job pins `ubuntu-24.04` because the prebuilt PostgreSQL
-archives need `libxml2.so.2`, which `ubuntu-latest` (26.04) lacks; the users'
-guide documents the gap and recommends pinning.
+`cfg(coverage)`. That job pins `ubuntu-24.04`, the host image the pgtestkit
+users' guide verifies, and installs its documented runtime packages. The
+guide's Ubuntu 26.04 gap was measured with the PostgreSQL 17.11.0 archive,
+which lacks a bundled `libxml2.so.2`; the current default 19.0.0 archive (and
+18.6.1) bundles that library and passes the preflight on Ubuntu 26.04, as
+verified in a container check. The lane stays on the verified image until
+upstream updates its host-image guidance.
 
 Before that run, `make test` pays for the trybuild tests' nested builds outside
 the timed run: it builds the test binaries with `cargo test --no-run`, then

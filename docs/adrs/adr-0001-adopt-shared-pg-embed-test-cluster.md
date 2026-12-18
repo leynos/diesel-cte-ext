@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Amended by ADR-0004 (2026-12-18)
+
 Date: 2026-06-25
 
 ## Y-Statement
@@ -38,5 +40,7 @@ running tests directly.
   `PG_DATA_DIR` and `PG_PASSWORD` ownership was retired in favour of the derived
   `PG_EMBED_ROOT` root and per-cluster data slots, and `make test` installs
   the locked release archive and verifies it instead of building `pg_worker`
-  from source. See
+  from source. Recorded in
+  [ADR 0004](adr-0004-adopt-pgtestkit-0-9-0-for-embedded-postgresql-tests.md);
+  see also
   [`docs/pgtestkit-adoption-assessment.md`](../pgtestkit-adoption-assessment.md).

@@ -150,10 +150,20 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   which fails on this host because the host-wide `build-limits-rustc` wrapper
   refuses `CARGO_INCREMENTAL=1` (`/tmp/test-workflow-contracts-251.out`); the
   edited contract tests pass directly (`11 passed`).
+- [x] (2026-12-18) Addressed the initial CodeRabbit review findings (grammar,
+  baseline tense, postmortem spelling in `dd39283`, ADR amendment banner with
+  ADR 0004, `test-postgres` recipe-scoped Makefile assertions) and replaced the
+  Ubuntu 26.04 mutation-runner assumption with container evidence: 18.6.1 and
+  19.0.0 archives bundle `libxml2.so.2` and pass preflight and server start on
+  `ubuntu:26.04`, while 17.11.0 fails; retained `ubuntu-24.04` on the
+  `postgres-tests` lane as the upstream-verified image.
+- [x] (2026-12-18) Observed GitHub Actions run `50209873509` on `93157b1`:
+  `postgres-tests` passed 11 tests in 15.91 s on `ubuntu-24.04` and the MSRV
+  job passed; `build-test` failed on postmortem spelling, fixed in `dd39283`.
 - [ ] Finish the postmortem/assessment updates; commit, push, CodeRabbit
-  review, draft PR and merge at equilibrium.
-- [ ] Run CodeRabbit review, create the draft pull request and merge at
-  equilibrium.
+  review, final CI and merge at equilibrium.
+- [ ] Run the final CodeRabbit review, update the draft pull request and merge
+  at equilibrium.
 
 ## Surprises & discoveries
 
@@ -192,8 +202,18 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   slots, and isolates concurrent test processes. Evidence: upstream
   `docs/users-guide.md` "Per-cluster data directories" and
   `src/bootstrap/prepare/{layout,cluster_slot}`. Impact: the Makefile and
-  documentation now use `PG_EMBED_ROOT=target/pg-embed`; verification is
-  pending.
+  documentation now use `PG_EMBED_ROOT=target/pg-embed`; repeated and
+  concurrent runs verify it.
+
+- Observation: PostgreSQL 18.6.1 and 19.0.0 archives bundle `libxml2.so.2` and
+  `libgssapi_krb5.so.2` with RUNPATH `$ORIGIN:$ORIGIN/../lib`, and in a bare
+  `ubuntu:26.04` container both pass `pgtestkit` setup; 19.0.0 also starts as
+  `nobody` and returns PostgreSQL 19.0/`UTC`. The 17.11.0 archive does not
+  bundle those libraries and fails the runtime preflight on Ubuntu 26.04.
+  Evidence: rootless Podman checks on 2026-12-18. Impact: the upstream guide's
+  Ubuntu 26.04 gap is archive-version specific; the default latest (19.0.0)
+  works there, though the CI PostgreSQL lane remains on the upstream-verified
+  `ubuntu-24.04` image.
 
 ## Decision Log
 
@@ -221,20 +241,28 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   sweeping and concurrency isolation, retiring the 0.6.3 workaround rather than
   retaining it. Date/Author: 2026-12-17, implementation agent.
 
+- Decision: Keep the pull-request PostgreSQL lane on `ubuntu-24.04` rather
+  than following `ubuntu-latest`, and keep the mutation caller on the shared
+  reusable workflow. Rationale: `ubuntu-24.04` is the host image the upstream
+  guide verifies and asks consumers to pin; container checks show the default
+  19.0.0 archive also runs on Ubuntu 26.04, but the shared mutation workflow
+  has no runner selector (shared-actions issue #774). Date/Author: 2026-12-18,
+  implementation agent.
+
 ## Context and orientation
 
-The repository is the Rust library crate `diesel-cte-ext`. The only harness
-consumer is `tests/postgres_recursive.rs`, gated by
+Before adoption, the repository was the Rust library crate `diesel-cte-ext`.
+The only harness consumer was `tests/postgres_recursive.rs`, gated by
 `#![cfg(all(feature = "postgres", not(coverage)))]`, with eight calls to
 `shared_cluster_handle()`, template database creation and sync/async Diesel
-connections. `Makefile` builds `pg_worker` from source by locating the locked
+connections. `Makefile` built `pg_worker` from source by locating the locked
 `pg-embed-setup-unpriv` package with `jq`;
-`tests/prepare_pg_worker_makefile.sh` tests that recipe.
-`.github/workflows/ci.yml` runs `make test-prepare-pg-worker` and the coverage
-lane, while the mutation workflow sets `PG_PASSWORD` and assumes no worker is
+`tests/prepare_pg_worker_makefile.sh` tested that recipe.
+`.github/workflows/ci.yml` ran `make test-prepare-pg-worker` and the coverage
+lane, while the mutation workflow set `PG_PASSWORD` and assumed no worker was
 needed for unprivileged runs.
 
-Documentation mentions of the harness live in `README.md`,
+At that baseline, documentation mentions of the harness lived in `README.md`,
 `docs/users-guide.md`, `docs/developers-guide.md`, `AGENTS.md` and the vendored
 `docs/pg-embed-setup-unpriv-users-guide.md`. The latter is superseded by
 `docs/pgtestkit-users-guide.md`, together with
@@ -334,8 +362,10 @@ was unchanged within noise; cold-cache disk and time grew with the newer
 PostgreSQL archives (18.6.1/19.0.0 ship timezone data) rather than the library.
 Retained limitations: `smallvec 2.0.0-beta.4` pin (upstream issue #523),
 sibling binary version proxy (upstream issue #522), composite upgrade guide gap
-(upstream issue #524), mutation runner image pinned upstream (shared-actions
-issue #774), root-mode execution unverified locally, and the CI PostgreSQL lane
-not yet observed. One pre-existing workflow contract test fails on this host
-because the host-wide compile wrapper rejects `CARGO_INCREMENTAL=1`; it is
-unrelated to this change.
+(upstream issue #524), mutation runner selector requested from shared-actions
+(issue #774; the default 19.0.0 archive runs on Ubuntu 26.04 in our container
+check), root-mode execution unverified as a normal host user, and the mutation
+workflow not yet run on GitHub-hosted Ubuntu 26.04. The CI `postgres-tests` job
+passed 11 tests in 15.91 s on `ubuntu-24.04` in run `50209873509`. One
+pre-existing workflow contract test fails on this host because the host-wide
+compile wrapper rejects `CARGO_INCREMENTAL=1`; it is unrelated to this change.

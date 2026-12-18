@@ -299,11 +299,11 @@ paying the cost of starting a new server for every test.
 
 Use `make test` for the normal workflow. The PostgreSQL test recipes run
 `prepare-pg-worker`, which installs the `pg_worker` helper from the release
-archive matching the locked `pgtestkit` version and verifies that version, then
-export `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`. Under that
-project-local derived root, `pgtestkit` creates a shared install tree and a
-per-cluster data slot with its own lock and password file, sweeps slots whose
-owner has exited, and isolates concurrent test processes. Override
+archive matching the locked `pgtestkit` version and verifies that version. The
+recipes then export `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`.
+Under that project-local derived root, `pgtestkit` creates a shared install
+tree and a per-cluster data slot with its own lock and password file, sweeps
+slots whose owner has exited, and isolates concurrent test processes. Override
 `PG_EMBED_ROOT` to place the root elsewhere. `make test-postgres` runs only the
 PostgreSQL integration tests through the same worker and root setup.
 

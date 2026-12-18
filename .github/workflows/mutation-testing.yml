@@ -37,6 +37,12 @@ jobs:
       # runs --all-targets --all-features) so async- and feature-gated
       # code compiles and its tests run against mutants.
       extra-args: "--all-features"
+      # The reusable workflow fixes its jobs to ubuntu-latest (Ubuntu 26.04).
+      # The default PostgreSQL 19.0.0 archive bundles libxml2.so.2 and passes
+      # pgtestkit's runtime preflight there; the users' guide's 26.04 gap was
+      # measured with 17.11.0, which does not bundle it. shared-actions #774
+      # requests a runner selector so a caller pinning an older archive can
+      # choose ubuntu-24.04.
       # Every cluster lifecycle launches `pg_worker`, including the
       # unprivileged path mutation runs take, so install the worker from
       # the release archive matching the locked `pgtestkit` version. The

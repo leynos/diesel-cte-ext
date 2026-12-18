@@ -69,8 +69,8 @@ def test_lane_prepares_the_worker_with_a_read_only_token() -> None:
     """The worker step uses the repository token only for the release lookup."""
     job = _postgres_job()
     assert job.get("runs-on") == "ubuntu-24.04", (
-        "postgres-tests must pin ubuntu-24.04: Ubuntu 26.04 lacks libxml2.so.2 "
-        f"needed by the prebuilt PostgreSQL archives, got {job.get('runs-on')!r}"
+        "postgres-tests must pin ubuntu-24.04, the image the pgtestkit users' "
+        f"guide verifies, got {job.get('runs-on')!r}"
     )
     assert job.get("permissions") == {"contents": "read"}, (
         f"postgres-tests permissions must be contents: read, got {job.get('permissions')!r}"
@@ -114,12 +114,31 @@ def test_lane_sets_up_rust_with_mold_and_does_not_own_the_cache() -> None:
     assert setup_with.get("save-cache") == "false", setup_with
 
 
+def _make_target_block(target: str) -> str:
+    """Return the Makefile rule lines for *target*, including its recipe."""
+    lines = MAKEFILE_PATH.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith(f"{target}:"):
+            end = index + 1
+            while end < len(lines) and (
+                lines[end].startswith("\t")
+                or lines[end - 1].rstrip().endswith("\\")
+            ):
+                end += 1
+            return "\n".join(lines[index:end])
+    raise AssertionError(f"Makefile must define a {target} target")
+
+
 def test_make_target_runs_the_postgres_test_against_all_features() -> None:
     """The target selects the postgres integration test with all features enabled."""
-    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
-    assert "test-postgres: prepare-pg-worker" in makefile, (
-        "Makefile must define test-postgres depending on prepare-pg-worker"
+    block = _make_target_block("test-postgres")
+    header, _, recipe = block.partition("\n")
+    prerequisites = header.split(":", 1)[1].split("##", 1)[0].split()
+    assert "prepare-pg-worker" in prerequisites, (
+        "test-postgres must depend on prepare-pg-worker, got "
+        f"{prerequisites!r} from header {header!r}"
     )
-    assert "--all-features --test postgres_recursive" in makefile, (
-        "test-postgres must run the postgres_recursive test with --all-features"
+    assert "--all-features --test postgres_recursive" in recipe, (
+        "test-postgres must run the postgres_recursive test with --all-features, "
+        f"got recipe {recipe!r}"
     )
