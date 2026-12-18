@@ -4,7 +4,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Tolerances`, `Risks`, `Progress`, `Surprises & Discoveries`, `Decision Log`,
 and `Outcomes & Retrospective` are updated as work proceeds.
 
-Status: IN PROGRESS
+Status: IMPLEMENTED
 
 ## Purpose / big picture
 
@@ -165,10 +165,10 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `17664a3` passes `GITHUB_TOKEN: ${{ github.token }}` to the test step and
   pins it in the lane contract test. Run `50219721702` on `17664a3` passed
   `postgres-tests` (11 tests, 17.70 s) and the MSRV job.
-- [ ] Finish the postmortem/assessment updates; commit, push, CodeRabbit
-  review, final CI and merge at equilibrium.
-- [ ] Run the final CodeRabbit review, update the draft pull request and merge
-  at equilibrium.
+- [x] (2026-12-18) Completed the assessment, postmortem, ADR and vendored-guide
+  updates; passed the local gates and GitHub Actions runs `50219721702` and
+  `50220797227` on `3188506` (including `postgres-tests` and `msrv`). Delivery
+  (readiness, CodeRabbit review and merge) is tracked on PR #252.
 
 ## Surprises & discoveries
 
