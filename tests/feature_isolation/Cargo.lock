@@ -933,11 +933,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-absence-postgres"
+version = "0.0.0"
+dependencies = [
+ "diesel",
+ "diesel-cte-ext",
+ "trybuild",
+]
+
+[[package]]
+name = "feature-absence-sync"
+version = "0.0.0"
+dependencies = [
+ "diesel",
+ "diesel-async",
+ "diesel-cte-ext",
+ "trybuild",
+]
+
+[[package]]
 name = "feature-isolation-harness"
 version = "0.0.0"
 dependencies = [
  "proptest",
- "trybuild",
 ]
 
 [[package]]

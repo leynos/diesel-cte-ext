@@ -249,6 +249,11 @@ column combinations, and builder inputs that should fail Diesel trait bounds at
 compile time. Keep runtime SQL rendering assertions focused on valid behaviour
 in the existing unit and integration tests.
 
+Feature-selection contracts belong in the `feature_isolation` workspace
+instead, because they need a build where a feature is off. Its
+`feature-absence` crates hold trybuild `feature_` fixtures for each unselected
+axis; see the [feature isolation gate](#feature-isolation-gate).
+
 Refresh asserted diagnostics only after deliberately changing the expected
 compiler output:
 
@@ -272,23 +277,37 @@ stack, so `cargo tree --edges normal` on the root package still unifies the
 dev-dependency features. The gate therefore builds downstream consumers.
 
 `tests/feature_isolation/` is a virtual workspace with its own `Cargo.lock` and
-seven members: the six fixtures `defaults`, `feature-absence`, `postgres-sync`,
+nine members: the eight fixtures `defaults`, `feature-absence`,
+`feature-absence-postgres`, `feature-absence-sync`, `postgres-sync`,
 `postgres-async`, `sqlite-sync`, and `sqlite-async`, plus the `harness` package
-that drives them. `feature-absence` enables both Diesel backends directly but
-selects only `sqlite` through `diesel-cte-ext`, so its trybuild case proves
-`PgConnection` gains no `RecursiveCTEExt` implementation. The harness has no
-normal dependencies; `proptest` is a dev-dependency used only by its
-manifest-parser property tests. Each fixture declares `diesel` (and, for async
-cases, `diesel-async`) without backend features, so the connection type must
-come from `diesel-cte-ext`'s feature wiring. The `defaults` fixture leaves
-`default-features` unset, so it checks the published default backend set with
-and without `async`. The PostgreSQL fixtures use `pg-embed-setup-unpriv` as a
-dev-dependency and run against the embedded cluster; the SQLite fixtures use an
-in-memory database. The workspace is excluded from `cargo package`, and its
-lockfile pins the fixtures' resolved versions: the embedded PostgreSQL stack
-and Diesel match the root lock, while some other transitive patch versions
-differ. Refresh it when a fixture manifest changes or the root package version
-changes.
+that drives them. The three `feature-absence` fixtures prove with trybuild that
+an unselected feature grants no `RecursiveCTEExt` implementation:
+`feature-absence` selects only `sqlite`, `feature-absence-postgres` selects only
+`postgres`, and `feature-absence-sync` selects both backends without `async`
+while declaring `diesel-async` directly so the asynchronous connection types
+resolve. Each compiles the types behind the unselected feature itself, so a
+compile-fail case can only fail because the extension implementation is absent.
+The harness has no normal dependencies; `proptest` is a dev-dependency used
+only by its manifest-parser property tests. Each rotation fixture declares
+`diesel` (and, for async cases, `diesel-async`) without backend features, so
+the connection type must come from `diesel-cte-ext`'s feature wiring. The
+`defaults` fixture leaves `default-features` unset, so it checks the published
+default backend set with and without `async`. The PostgreSQL fixtures use
+`pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
+cluster; the SQLite fixtures use an in-memory database. The workspace is
+excluded from `cargo package`, and its lockfile pins the fixtures' resolved
+versions: the embedded PostgreSQL stack and Diesel match the root lock, while
+some other transitive patch versions differ. Refresh it when a fixture manifest
+changes or the root package version changes.
+
+Run a feature-absence trybuild case on its own with, for example:
+
+```bash
+cargo test --manifest-path tests/feature_isolation/Cargo.toml \
+  -p feature-absence --test feature_absence --locked --offline
+```
+
+The `make test-feature-isolation` matrix runs all three cases.
 
 Run the gate with:
 

@@ -94,6 +94,13 @@ const DEFAULT_CASES: [DefaultCase; 2] = [
     },
 ];
 
+/// Fixtures whose trybuild cases prove an unselected feature gains nothing.
+const FEATURE_ABSENCE_PACKAGES: [&str; 3] = [
+    "feature-absence",
+    "feature-absence-postgres",
+    "feature-absence-sync",
+];
+
 /// Root-library feature sets that must compile without a fixture.
 const ROOT_LIBRARY_CASES: [&[&str]; 2] = [
     &["--no-default-features"],
@@ -173,7 +180,9 @@ fn backend_and_async_features_are_independently_selectable()
     for case in &CASES {
         run_fixture_tests(&runner, &fixture_manifest, case)?;
     }
-    run_feature_absence_check(&runner, &fixture_manifest)?;
+    for package in FEATURE_ABSENCE_PACKAGES {
+        run_feature_absence_check(&runner, &fixture_manifest, package)?;
+    }
     Ok(())
 }
 
@@ -317,22 +326,22 @@ fn assert_default_feature_list(root_manifest: &Path) -> Result<(), Box<dyn std::
     .into())
 }
 
-/// Proves an unselected backend gains no extension.
+/// Proves an unselected backend or `async` gains no extension.
 ///
-/// The `feature-absence` fixture enables both Diesel backends itself while
-/// selecting only `sqlite` from `diesel-cte-ext`, and its trybuild case proves
-/// a `PgConnection` use fails to compile. Running it here keeps the complement
-/// of the runtime rotation inside the same gate.
+/// Each fixture compiles the types behind the unselected feature and its
+/// trybuild case requires a failure, keeping the complement of the runtime
+/// rotation inside the same gate.
 fn run_feature_absence_check(
     runner: &CargoRunner<'_>,
     fixture_manifest: &Path,
+    package: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let args = vec![
         "test",
         "--test",
         "feature_absence",
         "-p",
-        "feature-absence",
+        package,
         "--locked",
         "--offline",
     ];

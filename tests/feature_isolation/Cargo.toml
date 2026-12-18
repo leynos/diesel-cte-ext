@@ -8,6 +8,8 @@ resolver = "2"
 members = [
     "defaults",
     "feature-absence",
+    "feature-absence-postgres",
+    "feature-absence-sync",
     "harness",
     "postgres-sync",
     "postgres-async",

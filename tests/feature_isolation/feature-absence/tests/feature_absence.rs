@@ -10,8 +10,8 @@
 //! -p feature-absence --test feature_absence --locked --offline`.
 
 #[test]
-fn an_unselected_backend_gains_no_extension() {
+fn postgres_gains_no_extension_when_only_sqlite_is_selected() {
     let cases = trybuild::TestCases::new();
-    cases.pass("tests/ui/sqlite_connection_has_extension.rs");
-    cases.compile_fail("tests/ui/postgres_connection_has_no_extension.rs");
+    cases.pass("tests/ui/feature_sqlite_connection_has_extension.rs");
+    cases.compile_fail("tests/ui/feature_postgres_connection_requires_postgres.rs");
 }

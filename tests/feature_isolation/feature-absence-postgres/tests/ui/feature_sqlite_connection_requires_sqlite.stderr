@@ -1,0 +1,5 @@
+error[E0599]: no method named `with_recursive` found for reference `&SqliteConnection` in the current scope
+  --> tests/ui/feature_sqlite_connection_requires_sqlite.rs:10:23
+   |
+10 |     let _query = conn.with_recursive(
+   |                  -----^^^^^^^^^^^^^^ method not found in `&SqliteConnection`

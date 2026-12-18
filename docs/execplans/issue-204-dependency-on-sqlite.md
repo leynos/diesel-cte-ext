@@ -155,11 +155,14 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   documentation and harness round (D19 records the code-budget overrun).
 - [x] Review-round fixes on `fbbe289`: `prepare_embedded_postgres.sh` keeps a
   `--cargo` executable path containing spaces as one argument (covered by the
-  script contract test), and the new `feature-absence` fixture adds trybuild
-  compile-fail coverage proving an unselected backend gains no extension when
-  Diesel compiles both backends. Round-10 gates passed locally on this tree:
-  `make check-fmt`, `make lint`, `make test`, and `make test-feature-isolation`
-  (matrix 1459.16s).
+  script contract test), and three `feature-absence` fixtures add trybuild
+  compile-fail coverage for every unselected axis: `feature-absence` (SQLite
+  only, `PgConnection` rejected), `feature-absence-postgres` (PostgreSQL only,
+  `SqliteConnection` rejected), and `feature-absence-sync` (both backends
+  without `async`, `AsyncPgConnection` and the async SQLite wrapper rejected).
+  The fixture workspace lockfile was regenerated after the harness dropped its
+  unused `trybuild` dev-dependency, fixing the hosted `feature-isolation` job on
+  `222b23c`.
 - [ ] Draft pull request #249 is open; merge is pending.
 
 ## Surprises & discoveries
@@ -381,23 +384,24 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   changes. Date/Author: 2026-12-09, implementation agent.
 - D19. Decision: record and accept the code, documentation, and file budget
   overruns instead of splitting the change. Rationale: the final
-  `git diff --numstat` against the comparison base changes 2,134 net Rust,
-  Python, and shell lines against the 900-line code tolerance, 399 net Markdown
+  `git diff --numstat` against the comparison base changes 2,317 net Rust,
+  Python, and shell lines against the 900-line code tolerance, 413 net Markdown
   lines outside this ExecPlan against the 250-line documentation tolerance, and
-  38 non-ExecPlan files (including the generated fixture lockfile) against the
-  30-file tolerance; configuration is 235 net lines excluding the generated
-  lockfile, within its 250-line tolerance. The acceptance criteria require five
+  52 non-ExecPlan files (including the generated fixture lockfile) against the
+  30-file tolerance; configuration is 279 net lines excluding the generated
+  lockfile, above its 250-line tolerance. The acceptance criteria require five
   downstream fixtures, the harness, the CI gate, the embedded-runtime repair,
   and the migration guide the documentation style guide requires for an
-  observable change; the review round adds the sixth fixture for the
-  compile-time absence proof. Root-level tests cannot substitute because
-  dev-dependency features unify and conceal the leak. The fixtures and harness
-  are test-only, excluded from the published package, and the harness is split
-  across small modules. Disposition: accepted by the implementation agent
-  within the approved scope; no further threshold is claimed. The two
+  observable change; the review round adds the three `feature-absence` fixtures
+  for the compile-time absence proofs. Root-level tests cannot substitute
+  because dev-dependency features unify and conceal the leak. The fixtures and
+  harness are test-only, excluded from the published package, and the harness
+  is split across small modules. Disposition: accepted by the implementation
+  agent within the approved scope; no further threshold is claimed. The two
   build-gate shell scripts are counted as code, and the existing dispositions
   cover them. Date/Author: 2026-12-10, implementation agent; revised 2026-12-17
-  with the final base-to-head counts including the `feature-absence` fixture.
+  with the final base-to-head counts including the three `feature-absence`
+  fixtures.
 
 ## Outcomes & retrospective
 
@@ -426,12 +430,12 @@ features unify, so a separate downstream workspace and a harness with no normal
 dependencies are required. Compile-admission queues and review-driven scope
 growth should be budgeted explicitly.
 
-Delivery status: draft pull request #249 carries these changes. On head
-`e0b6f55`, the hosted `msrv`, `build-test`, and `feature-isolation` jobs passed
-(the last after a transient GitHub API 504 rerun), and the CodeScene and Gecko
-checks passed. The `feature-isolation` log shows both timezone aliases restored
-and the ignored matrix completing. The second assessment round's documentation
-and harness findings are addressed; the merge is not claimed here and remains
+Delivery status: pull request #249 carries these changes and is ready for
+review. On head `d60d0e2` the hosted `msrv`, `build-test`, and
+`feature-isolation` jobs passed, CodeScene and Gecko passed, CodeRabbit
+approved, and the pre-merge report showed 14 passed and 0 failed. Later review
+rounds fixed the `--cargo` override handling and added the three
+`feature-absence` trybuild fixtures; the merge is not claimed here and remains
 pending.
 
 ## Context and orientation
