@@ -7,14 +7,14 @@ use diesel::{
     dsl::sql,
     prelude::*,
     sql_query,
-    sql_types::{Bool, Integer, Nullable},
+    sql_types::{Bool, Integer, Nullable, Text},
     table,
 };
 #[cfg(feature = "async")]
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl as AsyncRunQueryDsl};
 use diesel_cte_ext::{CteParts, RecursiveCTEExt, RecursiveParts, SearchStyle};
-use pg_embedded_setup_unpriv::test_support::shared_cluster_handle;
-use pg_embedded_setup_unpriv::{BootstrapResult, ClusterHandle, TemporaryDatabase};
+use pgtestkit::fixtures::shared_cluster_handle;
+use pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase};
 use proptest::{
     prelude::*,
     test_runner::{Config, TestCaseError},
@@ -158,6 +158,52 @@ fn recursive_sequence_via_async_conn() -> TestResult<()> {
             return Err(format!("expected {expected:?} but saw {rows:?}").into());
         }
 
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    })?;
+
+    Ok(())
+}
+
+#[test]
+fn diesel_connection_uses_utc_timezone() -> TestResult<()> {
+    let cluster = shared_cluster_handle()?;
+    let temp_db = templated_database(cluster)?;
+    // Diesel's `PgConnection::establish` runs `SET TIME ZONE 'UTC'` itself;
+    // querying immediately after connecting proves that setup succeeded
+    // against the extracted server rather than a setting applied here.
+    let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
+    let timezone: String = DieselRunQueryDsl::get_result(sql::<Text>("SHOW TIME ZONE"), &mut conn)?;
+
+    if timezone != "UTC" {
+        return Err(format!("expected time zone UTC but saw {timezone}").into());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "async")]
+#[test]
+fn async_diesel_connection_uses_utc_timezone() -> TestResult<()> {
+    use tokio::runtime::Builder;
+
+    let cluster = shared_cluster_handle()?;
+    let temp_db = templated_database(cluster)?;
+    let db_url = temp_db.url().to_owned();
+    let rt = Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+
+    rt.block_on(async move {
+        // `AsyncPgConnection::establish` runs `SET TIME ZONE 'UTC'` itself;
+        // the immediate query proves the async connection's own setup.
+        let mut conn = AsyncPgConnection::establish(&db_url).await?;
+        let timezone: String =
+            AsyncRunQueryDsl::get_result(sql::<Text>("SHOW TIME ZONE"), &mut conn).await?;
+
+        if timezone != "UTC" {
+            return Err(format!("expected time zone UTC but saw {timezone}").into());
+        }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
     })?;
 
