@@ -166,9 +166,10 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   pins it in the lane contract test. Run `50219721702` on `17664a3` passed
   `postgres-tests` (11 tests, 17.70 s) and the MSRV job.
 - [x] (2026-12-18) Completed the assessment, postmortem, ADR and vendored-guide
-  updates; passed the local gates and GitHub Actions runs `50219721702` and
-  `50220797227` on `3188506` (including `postgres-tests` and `msrv`). Delivery
-  (readiness, CodeRabbit review and merge) is tracked on PR #252.
+  updates; passed the local gates and GitHub Actions run `50220797227` on
+  `3188506` (all jobs), following run `50219721702` on `17664a3` (including
+  `postgres-tests` and `msrv`). Delivery (readiness, CodeRabbit review and
+  merge) is tracked on PR #252.
 
 ## Surprises & discoveries
 

@@ -234,8 +234,9 @@ lookup is a real shared-runner hazard rather than a theoretical one.
   `ubuntu:26.04` run as root with `pg_worker` ran `initdb` and the server as
   `nobody` and returned PostgreSQL 19.0 and `UTC`), `cargo nextest`
   process-per-test behaviour, `rstest-bdd` scenarios, and coverage-instrumented
-  PostgreSQL runs. The CI `postgres-tests` lane has one measurement, the
-  2-minute-21-second job above.
+  PostgreSQL runs. The CI `postgres-tests` lane has two measured job durations,
+  2 minutes 21 seconds in run `50209873509` and 2 minutes 9 seconds in run
+  `50219721702`; both are single samples on shared runners.
 
 ## API flexibility and ergonomics
 
@@ -310,7 +311,7 @@ Excluding generated vendored guides and the lockfile:
   `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +46 net
   (two new UTC tests plus the import move); `ci.yml` +37 net. Repository-owned
   documentation outside the vendored guides (including this postmortem, the
-  ExecPlan and ADR 0004) added 1220 lines and removed 86.
+  ExecPlan and ADR 0004) added 1223 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -333,9 +334,10 @@ Excluding generated vendored guides and the lockfile:
   [shared-actions issue #774](https://github.com/leynos/shared-actions/issues/774));
   the default 19.0.0 archive runs on Ubuntu 26.04 in the container check;
   root-mode execution was not verified as a normal host user; the CI
-  `postgres-tests` job needs `GITHUB_TOKEN` in the test step or it fails with
-  HTTP 403 on shared runners, and its passing runs on commits `93157b1` (11
-  tests, 15.91 s) and `17664a3` (11 tests, 17.70 s) are the evidence; the
+  `postgres-tests` job can fail with HTTP 403 when an unauthenticated release
+  lookup is rate-limited on shared runners (run `50218666225`), so the lane
+  passes `GITHUB_TOKEN` to the test step; its passing runs on commits `93157b1`
+  (11 tests, 15.91 s) and `17664a3` (11 tests, 17.70 s) are the evidence; the
   mutation workflow has not been run on GitHub-hosted Ubuntu 26.04 and its
   reusable workflow does not pass `GITHUB_TOKEN` to caller setup or test steps
   ([shared-actions issue #776](https://github.com/leynos/shared-actions/issues/776)),
