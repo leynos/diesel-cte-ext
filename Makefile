@@ -93,27 +93,51 @@ test-postgres: prepare-pg-worker ## Run PostgreSQL integration tests outside the
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --all-features --test postgres_recursive $(BUILD_JOBS)
 
 prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
-	mkdir -p "$(dir $(PG_WORKER_PATH))"
 	@set -eu; \
 	version="$$( \
 		$(CARGO) metadata --format-version 1 --locked | \
 		jq -r 'first(.packages[] | select(.name == "pgtestkit") | .version)' \
-	)" && \
-	test -n "$$version" && \
-	install_dir="$(dir $(PG_WORKER_PATH))" && \
-	testkit="$${install_dir}pgtestkit" && \
-	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)" && \
-	if [ "$$installed" != "pgtestkit $$version" ] || [ ! -x "$(PG_WORKER_PATH)" ]; then \
-		$(CARGO) binstall --no-confirm --install-path "$$install_dir" --strategies crate-meta-data "pgtestkit@=$$version"; \
-	fi && \
-	installed="$$("$$testkit" --version)" && \
+	)"; \
+	test -n "$$version"; \
+	release_dir="$(CURDIR)/target/pgtestkit-$$version"; \
+	testkit="$$release_dir/pgtestkit"; \
+	worker="$$release_dir/pg_worker"; \
+	stamp="$$release_dir/.install-stamp"; \
+	needs_install=0; \
+	if [ ! -x "$$testkit" ] || [ ! -x "$$worker" ]; then \
+		needs_install=1; \
+	fi; \
+	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)"; \
+	if [ "$$installed" != "pgtestkit $$version" ]; then \
+		needs_install=1; \
+	fi; \
+	digest=""; \
+	if [ -x "$$worker" ]; then \
+		digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
+	fi; \
+	if [ -z "$$digest" ] || [ ! -f "$$stamp" ] || \
+		[ "$$(cat "$$stamp")" != "pgtestkit $$version $$digest" ]; then \
+		needs_install=1; \
+	fi; \
+	if [ "$$needs_install" = 1 ]; then \
+		rm -rf "$$release_dir"; \
+		$(CARGO) binstall --no-confirm --install-path "$$release_dir" --strategies crate-meta-data "pgtestkit@=$$version"; \
+	fi; \
+	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)"; \
 	if [ "$$installed" != "pgtestkit $$version" ]; then \
 		printf 'pgtestkit version mismatch: expected pgtestkit %s, found %s\n' "$$version" "$$installed" >&2; \
 		exit 1; \
-	fi && \
-	if [ ! -x "$(PG_WORKER_PATH)" ]; then \
-		printf 'pg_worker was not installed at %s\n' "$(PG_WORKER_PATH)" >&2; \
+	fi; \
+	if [ ! -x "$$worker" ]; then \
+		printf 'pg_worker was not installed in the pgtestkit archive at %s\n' "$$worker" >&2; \
 		exit 1; \
+	fi; \
+	digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
+	printf 'pgtestkit %s %s\n' "$$version" "$$digest" > "$$stamp"; \
+	output="$(PG_WORKER_PATH)"; \
+	mkdir -p "$$(dirname "$$output")"; \
+	if [ ! -f "$$output" ] || ! cmp -s "$$worker" "$$output"; then \
+		install -m 0755 "$$worker" "$$output"; \
 	fi
 
 test-prepare-pg-worker: ## Test pg_worker release installation and version checks

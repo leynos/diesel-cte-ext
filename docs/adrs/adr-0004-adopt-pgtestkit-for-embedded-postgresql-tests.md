@@ -49,14 +49,17 @@ dev-dependency. `tests/postgres_recursive.rs` uses
 `pgtestkit::fixtures::shared_cluster_handle` and the root `BootstrapResult`,
 `ClusterHandle` and `TemporaryDatabase` re-exports, keeps one shared cluster
 per test process with a template-cloned database per test, and verifies Diesel's
-`SET TIME ZONE 'UTC'` immediately after connection setup.
+`SET TIME ZONE 'UTC'` immediately after connection setup against a temporary
+database whose default timezone is non-UTC.
 
 `make prepare-pg-worker` reads the locked `pgtestkit` version from
-`cargo metadata --locked`, installs that release archive with `cargo binstall`,
-and checks the sibling `pgtestkit --version` and `pg_worker` presence.
-`make test` and `make test-postgres` export `PG_EMBEDDED_WORKER` and
-`PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests` pull-request job runs
-`make test-postgres` on `ubuntu-24.04`.
+`cargo metadata --locked`, caches that release archive in
+`target/pgtestkit-<version>` with `cargo binstall`, and checks the sibling
+`pgtestkit --version` and a worker digest stamp before installing the archive's
+`pg_worker` to `PG_WORKER_PATH` (default `target/pg_worker`, or a custom
+filename when overridden). `make test` and `make test-postgres` export
+`PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests`
+pull-request job runs `make test-postgres` on `ubuntu-24.04`.
 
 The upstream users' and v0.9.0 migration guides are vendored from tag `v0.9.0`
 at commit `30f421f5ffa9647fd730bff33cf708223d4b7815`, with provenance in
@@ -68,7 +71,8 @@ The superseded `pg-embed-setup-unpriv` guide is removed.
 - `pgtestkit` stays out of the library's normal dependency graph; the library
   MSRV check remains on Rust 1.86.
 - `pg_worker` has no version query at 0.9.0, so alignment uses the sibling
-  `pgtestkit --version` binary; upstream issue #522 tracks a direct query.
+  `pgtestkit --version` binary and a digest stamp over the cached archive
+  worker; upstream issue #522 tracks a direct query.
 - A fresh resolver 2 lockfile must pin `smallvec 2.0.0-beta.4` to stay within
   the declared toolchain; upstream issue #523 tracks the resolution.
 - The upstream guide's Ubuntu 26.04 gap was measured with the PostgreSQL

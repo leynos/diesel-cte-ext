@@ -140,42 +140,69 @@ assert_log_excludes() {
   fi
 }
 
-write_existing_install() {
-  local output_path="$1"
-  local installed_version="$2"
-  local output_dir
-  output_dir="$(dirname "$output_path")"
+assert_same_file() {
+  local expected="$1"
+  local actual="$2"
+  if ! cmp -s "$expected" "$actual"; then
+    printf 'expected %s to match %s\n' "$actual" "$expected" >&2
+    exit 1
+  fi
+}
 
-  mkdir -p "$output_dir"
-  cat > "$output_dir/pgtestkit" << EOF
+release_dir_for() {
+  printf '%s/target/pgtestkit-%s\n' "$workspace" "$1"
+}
+
+reset_release_cache() {
+  rm -rf "$(release_dir_for 0.9.0)" "$(release_dir_for 0.8.0)"
+}
+
+write_archive_install() {
+  local archive_dir="$1"
+  local installed_version="$2"
+
+  mkdir -p "$archive_dir"
+  cat > "$archive_dir/pgtestkit" << EOF
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'pgtestkit %s\n' '$installed_version'
 EOF
-  chmod 0755 "$output_dir/pgtestkit"
-  printf 'existing pg_worker\n' > "$output_path"
+  chmod 0755 "$archive_dir/pgtestkit"
+  printf 'existing pg_worker\n' > "$archive_dir/pg_worker"
+  chmod 0755 "$archive_dir/pg_worker"
+}
+
+write_stale_worker() {
+  local output_path="$1"
+
+  mkdir -p "$(dirname "$output_path")"
+  printf 'stale pg_worker\n' > "$output_path"
   chmod 0755 "$output_path"
 }
 
 assert_default_install_uses_locked_version() {
   local output_path="$scratch/output/default/pg_worker"
-  local output_dir
-  output_dir="$(dirname "$output_path")"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
 
   : > "$log_file"
   run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
 
   test -x "$output_path"
-  test -x "$output_dir/pgtestkit"
+  test -x "$archive_dir/pgtestkit"
+  test -f "$archive_dir/.install-stamp"
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
   test "$(head -n 1 "$log_file")" = 'cargo fetch --locked --target host-tuple'
   assert_log_contains 'cargo metadata --format-version 1 --locked'
-  assert_log_contains "cargo binstall --no-confirm --install-path $output_dir/ --strategies crate-meta-data pgtestkit@=0.9.0"
+  assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
 }
 
 assert_existing_matching_install_is_reused() {
   local output_path="$scratch/output/reuse/pg_worker"
+  reset_release_cache
 
-  write_existing_install "$output_path" 0.9.0
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
   : > "$log_file"
   run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
 
@@ -183,21 +210,88 @@ assert_existing_matching_install_is_reused() {
   assert_log_excludes 'cargo binstall'
 }
 
-assert_mismatched_install_is_replaced() {
-  local output_path="$scratch/output/mismatch/pg_worker"
-  local output_dir
-  output_dir="$(dirname "$output_path")"
+assert_stale_worker_is_replaced_from_cached_archive() {
+  local output_path="$scratch/output/stale/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
 
-  write_existing_install "$output_path" 0.8.0
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+  write_stale_worker "$output_path"
   : > "$log_file"
   run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
 
-  assert_log_contains "cargo binstall --no-confirm --install-path $output_dir/ --strategies crate-meta-data pgtestkit@=0.9.0"
-  test "$("$output_dir/pgtestkit" --version)" = 'pgtestkit 0.9.0'
+  assert_log_excludes 'cargo binstall'
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
+}
+
+assert_tampered_archive_worker_is_reinstalled() {
+  local output_path="$scratch/output/tampered/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+  printf 'tampered pg_worker\n' > "$archive_dir/pg_worker"
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
+}
+
+assert_missing_archive_worker_triggers_reinstall() {
+  local output_path="$scratch/output/missing-archive-worker/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+  rm -f "$archive_dir/pg_worker"
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
+  test -x "$archive_dir/pg_worker"
+  test "$("$archive_dir/pgtestkit" --version)" = 'pgtestkit 0.9.0'
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
+}
+
+assert_mismatched_archive_is_replaced() {
+  local output_path="$scratch/output/mismatch/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  write_archive_install "$archive_dir" 0.8.0
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
+  test "$("$archive_dir/pgtestkit" --version)" = 'pgtestkit 0.9.0'
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
+}
+
+assert_custom_worker_filename_is_installed() {
+  local output_path="$scratch/output/custom/my-worker"
+  local output_dir
+  output_dir="$(dirname "$output_path")"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  : > "$log_file"
+  run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null
+
+  test -x "$output_path"
+  test ! -e "$output_dir/pg_worker"
+  assert_same_file "$archive_dir/pg_worker" "$output_path"
+  assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
 }
 
 assert_fetch_target_and_failed_fetch() {
   local output_path="$scratch/output/fetch/pg_worker"
+  reset_release_cache
 
   : > "$log_file"
   PG_WORKER_TEST_BUILD_TARGET=aarch64-unknown-linux-gnu \
@@ -218,6 +312,7 @@ assert_fetch_target_and_failed_fetch() {
 
 assert_empty_version_stops_before_binstall() {
   local output_path="$scratch/output/empty-version/pg_worker"
+  reset_release_cache
 
   : > "$log_file"
   if PG_WORKER_TEST_JQ_OUTPUT="" \
@@ -233,6 +328,7 @@ assert_empty_version_stops_before_binstall() {
 
 assert_bad_jq_lookup_stops_before_binstall() {
   local output_path="$scratch/output/bad-jq/pg_worker"
+  reset_release_cache
 
   : > "$log_file"
   if PG_WORKER_TEST_JQ_FAIL=1 \
@@ -248,6 +344,7 @@ assert_bad_jq_lookup_stops_before_binstall() {
 
 assert_failed_binstall_stops() {
   local output_path="$scratch/output/failed-binstall/pg_worker"
+  reset_release_cache
 
   : > "$log_file"
   if PG_WORKER_TEST_FAIL_BINSTALL=1 \
@@ -263,6 +360,7 @@ assert_failed_binstall_stops() {
 
 assert_post_install_version_mismatch_fails() {
   local output_path="$scratch/output/version-mismatch/pg_worker"
+  reset_release_cache
 
   : > "$log_file"
   if PG_WORKER_TEST_INSTALLED_VERSION=0.8.0 \
@@ -279,10 +377,14 @@ assert_post_install_version_mismatch_fails() {
     cat "$stderr_file" >&2
     exit 1
   fi
+  test ! -e "$output_path"
 }
 
 assert_missing_worker_fails() {
   local output_path="$scratch/output/missing-worker/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
 
   : > "$log_file"
   if PG_WORKER_TEST_NO_WORKER=1 \
@@ -292,17 +394,23 @@ assert_missing_worker_fails() {
     exit 1
   fi
 
-  if ! grep -F -- "pg_worker was not installed at $output_path" \
+  if ! grep -F -- \
+    "pg_worker was not installed in the pgtestkit archive at $archive_dir/pg_worker" \
     "$stderr_file" >/dev/null; then
     printf 'expected missing worker diagnostic, got:\n' >&2
     cat "$stderr_file" >&2
     exit 1
   fi
+  test ! -e "$output_path"
 }
 
 assert_default_install_uses_locked_version
 assert_existing_matching_install_is_reused
-assert_mismatched_install_is_replaced
+assert_stale_worker_is_replaced_from_cached_archive
+assert_tampered_archive_worker_is_reinstalled
+assert_missing_archive_worker_triggers_reinstall
+assert_mismatched_archive_is_replaced
+assert_custom_worker_filename_is_installed
 assert_fetch_target_and_failed_fetch
 assert_empty_version_stops_before_binstall
 assert_bad_jq_lookup_stops_before_binstall

@@ -95,6 +95,35 @@ fn templated_database(cluster: &ClusterHandle) -> BootstrapResult<TemporaryDatab
     cluster.temporary_database_from_template(next_database_name(), TEMPLATE_DB_NAME)
 }
 
+/// Points the database's default session time zone at a non-UTC zone.
+///
+/// This makes the Diesel connection tests discriminating: if Diesel stopped
+/// running its own `SET TIME ZONE 'UTC'` while establishing a connection, the
+/// session would inherit this database default and the assertion would fail.
+fn use_non_utc_database_default(cluster: &ClusterHandle, database_name: &str) -> TestResult<()> {
+    let mut admin = cluster.connection().diesel_connection("postgres")?;
+    let escaped_name = database_name.replace('"', "\"\"");
+    let statement = format!("ALTER DATABASE \"{escaped_name}\" SET timezone TO 'America/New_York'");
+    DieselRunQueryDsl::execute(diesel::sql_query(statement), &mut admin)?;
+    let escaped_literal = database_name.replace('\'', "''");
+    let check = format!(
+        concat!(
+            "SELECT COALESCE((SELECT setconfig::text FROM pg_db_role_setting s ",
+            "JOIN pg_database d ON d.oid = s.setdatabase ",
+            "WHERE d.datname = '{}' LIMIT 1), '')"
+        ),
+        escaped_literal
+    );
+    let configured: String = DieselRunQueryDsl::get_result(sql::<Text>(&check), &mut admin)?;
+    if !configured
+        .to_ascii_lowercase()
+        .contains("timezone=america/new_york")
+    {
+        return Err(format!("database default timezone was not recorded: {configured}").into());
+    }
+    Ok(())
+}
+
 #[test]
 fn recursive_sequence_via_sync_conn() -> TestResult<()> {
     let cluster = shared_cluster_handle()?;
@@ -168,9 +197,10 @@ fn recursive_sequence_via_async_conn() -> TestResult<()> {
 fn diesel_connection_uses_utc_timezone() -> TestResult<()> {
     let cluster = shared_cluster_handle()?;
     let temp_db = templated_database(cluster)?;
+    use_non_utc_database_default(cluster, temp_db.name())?;
     // Diesel's `PgConnection::establish` runs `SET TIME ZONE 'UTC'` itself;
-    // querying immediately after connecting proves that setup succeeded
-    // against the extracted server rather than a setting applied here.
+    // the database default above ensures the query would see a non-UTC zone
+    // if that setup did not run.
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
     let timezone: String = DieselRunQueryDsl::get_result(sql::<Text>("SHOW TIME ZONE"), &mut conn)?;
 
@@ -187,6 +217,7 @@ fn async_diesel_connection_uses_utc_timezone() -> TestResult<()> {
 
     let cluster = shared_cluster_handle()?;
     let temp_db = templated_database(cluster)?;
+    use_non_utc_database_default(cluster, temp_db.name())?;
     let db_url = temp_db.url().to_owned();
     let rt = Builder::new_multi_thread()
         .worker_threads(2)
@@ -196,7 +227,7 @@ fn async_diesel_connection_uses_utc_timezone() -> TestResult<()> {
 
     rt.block_on(async move {
         // `AsyncPgConnection::establish` runs `SET TIME ZONE 'UTC'` itself;
-        // the immediate query proves the async connection's own setup.
+        // the database default above makes the assertion fail if it does not.
         let mut conn = AsyncPgConnection::establish(&db_url).await?;
         let timezone: String =
             AsyncRunQueryDsl::get_result(sql::<Text>("SHOW TIME ZONE"), &mut conn).await?;

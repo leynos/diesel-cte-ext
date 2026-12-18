@@ -53,9 +53,12 @@ and provenance record live in
   extraction fix. A fresh extraction of PostgreSQL 18.6.1 and 19.0.0 contained
   `share/timezone/UTC` and `share/timezone/Etc/UTC`, and Diesel's
   `SET TIME ZONE 'UTC'` succeeded in both sync and async connections: two new
-  tests query `SHOW TIME ZONE` immediately after `establish`, without issuing
-  `SET TIME ZONE` themselves. The strengthened binary passed all 11 tests in
-  26.02 s from a fresh 19.0.0 cache (`/tmp/fresh-cache-strengthened-251.out`).
+  tests point the temporary database's default timezone at `America/New_York`
+  through the admin connection, then connect with Diesel and query
+  `SHOW TIME ZONE` immediately after `establish`, so the assertion fails unless
+  Diesel's own setup replaced that default. The strengthened binary passed all
+  11 tests in 26.02 s from a fresh 19.0.0 cache; its output is retained in
+  [`docs/benchmarks/pgtestkit-v0-9-0-fresh-cache-strengthened.txt`](../benchmarks/pgtestkit-v0-9-0-fresh-cache-strengthened.txt).
 - The users' guide's "Known gap: Ubuntu 26.04" section was explicit and
   actionable: it names the missing `libxml2.so.2`, says installing packages
   does not help, and asks consumers to pin PostgreSQL Continuous Integration
@@ -149,27 +152,31 @@ hard-link timezone fix, so the newer 18.6.1+ archives are not an equivalent
 baseline. The migrated binary was measured both with the same `=18.6.0` pin and
 with the default requirement, which resolved to the newest published archive,
 PostgreSQL 19.0.0. Cold runs used a fresh `PG_BINARY_CACHE_DIR` and root; warm
-runs reused the binary cache and root. Logs and `.meta` records are retained
-under `/tmp/bench-*` and `/tmp/after-*` from the run; the numbers below are
-from those records.
+runs reused the binary cache and root. The normalized raw records from those
+runs are committed in
+[`docs/benchmarks/pgtestkit-v0-9-0-adoption-raw.csv`](../benchmarks/pgtestkit-v0-9-0-adoption-raw.csv);
+the numbers below are from those records.
 
 ### Worker provisioning
 
 `make prepare-pg-worker` changed from building the locked `pg_worker` from
-source to installing the release archive for the locked `pgtestkit` version and
-verifying the sibling `pgtestkit --version`.
+source to caching the release archive for the locked `pgtestkit` version in
+`target/pgtestkit-<version>`, verifying the sibling `pgtestkit --version` and a
+worker digest stamp, and copying the archive worker to `PG_WORKER_PATH`.
 
-| Measurement (3 repetitions unless noted) | Baseline (source build)           | Adopted (archive install)                              |
-| ---------------------------------------- | --------------------------------- | ------------------------------------------------------ |
-| `make prepare-pg-worker` wall            | 2178.291 s (one run, 36 m queued) | 2.568 s cold; 1.242 s reuse; 4.431 s drift replacement |
-| User/system CPU                          | 55.222 s / 15.890 s               | 0.515 s / 0.295 s cold; 0.386 s / 0.361 s reuse        |
-| Installed worker size                    | 168,159,920 bytes (debug build)   | 6,614,248 bytes (release archive)                      |
+| Measurement (one run per scenario) | Baseline (source build)           | Adopted (archive install)                              |
+| ---------------------------------- | --------------------------------- | ------------------------------------------------------ |
+| `make prepare-pg-worker` wall      | 2178.291 s (one run, 36 m queued) | 3.826 s cold; 0.537 s reuse; 0.530 s stale replacement |
+| User/system CPU                    | 55.222 s / 15.890 s               | 0.757 s / 0.450 s cold; 0.297 s / 0.216 s reuse        |
+| Installed worker size              | 168,159,920 bytes (debug build)   | 6,614,248 bytes (release archive)                      |
 
 _Table 1: Worker provisioning before and after adoption._ The baseline wall
 time was dominated by waiting in the shared compile queue; its 71 s of CPU time
 is the part attributable to the build itself. The adopted install took about
-2.6 s cold and about 1.1-1.2 s on reuse, including `cargo fetch --locked` and
-`cargo metadata --locked`.
+3.8 s cold and about 0.5 s on reuse, including `cargo fetch --locked`,
+`cargo metadata --locked`, and the version and digest checks. Earlier
+pre-repair measurements (2.568 s cold, 1.242 s reuse, and 4.431 s drift
+replacement) are also retained in the raw records.
 
 ### PostgreSQL test workloads
 
@@ -305,13 +312,14 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 461 lines and removed 195 lines.
-  Representative harness and infrastructure changes: `Makefile` +4 net (30
-  added, 26 removed); `tests/prepare_pg_worker_makefile.sh` +30 net; the new
-  `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +46 net
-  (two new UTC tests plus the import move); `ci.yml` +37 net. Repository-owned
-  documentation outside the vendored guides (including this postmortem, the
-  ExecPlan and ADR 0004) added 1223 lines and removed 86.
+- Tracked non-documentation changes added 625 lines and removed 196 lines.
+  Representative harness and infrastructure changes: `Makefile` +28 net (57
+  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +138 net; the new
+  `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +77 net
+  (two new UTC tests, their non-UTC database default precondition, plus the
+  import move); `ci.yml` +37 net. Repository-owned documentation outside the
+  vendored guides (including this postmortem, the ExecPlan, ADR 0004 and the
+  committed benchmark records) added 1316 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -325,12 +333,13 @@ Excluding generated vendored guides and the lockfile:
   `postgres-tests` pull-request CI job on `ubuntu-24.04`, and a workflow
   contract test for that job.
 - Retained debt and limitations: the `smallvec 2.0.0-beta.4` pin must stay
-  until upstream resolution changes; the worker alignment check is a sibling
-  binary proxy; `make prepare-pg-worker` needs `cargo-binstall` and network
-  access on a first run; the mutation reusable workflow hard-codes
-  `ubuntu-latest`, which now resolves to Ubuntu 26.04 and offers no runner
-  input, so a caller pinning a pre-18.6.1 PostgreSQL archive cannot select
-  `ubuntu-24.04` (raised as
+  until upstream resolution changes; the worker alignment check relies on the
+  sibling `pgtestkit` binary plus a worker digest stamp because `pg_worker`
+  exposes no version query (upstream issue #522); `make prepare-pg-worker` needs
+  `cargo-binstall` and network access on a first run; the mutation reusable
+  workflow hard-codes `ubuntu-latest`, which now resolves to Ubuntu 26.04 and
+  offers no runner input, so a caller pinning a pre-18.6.1 PostgreSQL archive
+  cannot select `ubuntu-24.04` (raised as
   [shared-actions issue #774](https://github.com/leynos/shared-actions/issues/774));
   the default 19.0.0 archive runs on Ubuntu 26.04 in the container check;
   root-mode execution was not verified as a normal host user; the CI

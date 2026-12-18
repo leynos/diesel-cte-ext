@@ -302,9 +302,11 @@ adoption in
 
 Use `make test` for the supported local test workflow. `prepare-pg-worker`
 reads the locked `pgtestkit` version from `cargo metadata --locked`, installs
-the matching release archive into `target/` with `cargo binstall`, and verifies
-it through the sibling `pgtestkit --version` binary; `pg_worker` itself exposes
-no version flag. `make test` exports `PG_EMBEDDED_WORKER` and
+the matching release archive into a versioned `target/pgtestkit-<version>`
+cache directory with `cargo binstall`, verifies it through the sibling
+`pgtestkit --version` binary (`pg_worker` itself exposes no version flag), and
+copies the archive's `pg_worker` to `PG_WORKER_PATH` when the destination is
+absent or differs. `make test` exports `PG_EMBEDDED_WORKER` and
 `PG_EMBED_ROOT=target/pg-embed`, then runs
 `cargo test --all-targets --all-features`. Under that derived root `pgtestkit`
 creates the shared install tree and per-cluster data slots, sweeping dead slots
@@ -332,18 +334,26 @@ tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
 The `prepare-pg-worker` recipe validates that `cargo metadata --locked`
-returned a `pgtestkit` version, reuses an existing `target/` installation only
-when the sibling `pgtestkit --version` reports that exact version, otherwise
-installs the release archive with:
+returned a `pgtestkit` version, then reuses
+`target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
+`pgtestkit --version` reports that exact version and the worker digest matches
+the install stamp written after a verified archive install. Otherwise it
+removes that versioned directory and installs the release archive with:
 
 ```bash
-cargo binstall --no-confirm --install-path "$(dir $(PG_WORKER_PATH))" \
+cargo binstall --no-confirm --install-path "target/pgtestkit-<version>" \
   --strategies crate-meta-data "pgtestkit@=<version>"
 ```
 
-It finally fails when the version is still wrong or `pg_worker` is absent. Run
-`make test-prepare-pg-worker` to exercise success, reuse, version mismatch,
-missing worker, metadata failure and failed-download paths with fake tooling.
+After verification it writes the stamp, fails when the version is wrong or
+`pg_worker` is absent from the archive, and installs the archive worker to
+`PG_WORKER_PATH` unless the destination already has identical contents. The
+default destination is `target/pg_worker`; overriding `PG_WORKER_PATH` with a
+different filename copies the verified worker to that exact path. Run
+`make test-prepare-pg-worker` to exercise success, reuse, stale destination
+replacement, tampered or missing archive worker reinstall, version mismatch,
+custom worker filename, metadata failure and failed-download paths with fake
+tooling.
 
 For the focused PostgreSQL integration test, run:
 

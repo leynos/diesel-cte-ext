@@ -69,10 +69,10 @@ notes:
 | `tests/postgres_recursive.rs` imports          | Hidden `test_support` module imports.                                                                   | `pgtestkit::fixtures::shared_cluster_handle` and root re-exports.                                                                                                                                                                                                                                                                                                        | Directly migratable.                                                                 |
 | Shared cluster handle                          | Process-wide singleton, stopped by the library shutdown hook; no process-environment mutation.          | `fixtures::shared_cluster_handle`.                                                                                                                                                                                                                                                                                                                                       | Retained; documented fixture path adopted.                                           |
 | `templated_database` helper                    | Per-test `TemporaryDatabase` cloned from `cte_ext_template`, unique counter names, RAII drop.           | `ensure_template_exists` and `temporary_database_from_template`.                                                                                                                                                                                                                                                                                                         | Directly migratable.                                                                 |
-| Sync Diesel connection                         | `diesel_connection` against the temporary database; Diesel runs `SET TIME ZONE 'UTC'`.                  | Same documented helper; `SHOW TIME ZONE` regression test immediately after connect.                                                                                                                                                                                                                                                                                      | Retained; verified.                                                                  |
+| Sync Diesel connection                         | `diesel_connection` against the temporary database; Diesel runs `SET TIME ZONE 'UTC'`.                  | Same documented helper; `SHOW TIME ZONE` regression test immediately after connect, with the temporary database default timezone set to `America/New_York` first.                                                                                                                                                                                                        | Retained; verified.                                                                  |
 | Async Diesel connection                        | Builds a Tokio runtime in a synchronous test and connects to `temp_db.url()`.                           | Shared cluster handle stays synchronous; URL is passed to `AsyncPgConnection`.                                                                                                                                                                                                                                                                                           | Retained; `async-api` feature not needed.                                            |
-| `Makefile` `prepare-pg-worker`                 | Source-built `pg_worker` located by package name; profile derivation; version only implied by lockfile. | Install release archive with `cargo binstall` for the locked version; verify `pgtestkit --version` and worker presence.                                                                                                                                                                                                                                                  | Requires adaptation.                                                                 |
-| `tests/prepare_pg_worker_makefile.sh`          | Contract tests for profile mapping and fail-fast flow.                                                  | Rewritten for archive install, reuse, mismatch, missing worker and failure paths.                                                                                                                                                                                                                                                                                        | Requires adaptation.                                                                 |
+| `Makefile` `prepare-pg-worker`                 | Source-built `pg_worker` located by package name; profile derivation; version only implied by lockfile. | Cache the release archive under `target/pgtestkit-<version>` with `cargo binstall`; verify `pgtestkit --version` and a worker digest stamp; copy the archive worker to `PG_WORKER_PATH` (including custom filenames).                                                                                                                                                    | Requires adaptation.                                                                 |
+| `tests/prepare_pg_worker_makefile.sh`          | Contract tests for profile mapping and fail-fast flow.                                                  | Rewritten for archive install, reuse, stale destination and tampered archive replacement, missing archive worker reinstall, custom filename, version mismatch, missing worker and failure paths.                                                                                                                                                                         | Requires adaptation.                                                                 |
 | `PG_RUNTIME_DIR`/`PG_DATA_DIR`/unique run base | Unique target-local run base and sticky bit from 0.6.3 rerun workaround.                                | `PG_EMBED_ROOT=target/pg-embed` gives a project-local derived root with per-cluster data slots, per-slot passwords, concurrency isolation and dead-slot sweeping.                                                                                                                                                                                                        | Workaround retired; verified by repeated and concurrent runs.                        |
 | `PG_EMBEDDED_WORKER`                           | Exported by `make test`; direct callers export manually.                                                | Required for every lifecycle since 0.9.0.                                                                                                                                                                                                                                                                                                                                | Retained and documented.                                                             |
 | CI `build-test` coverage lane                  | Runs under `cargo llvm-cov`, which sets `cfg(coverage)` and compiles PostgreSQL tests to zero tests.    | New `postgres-tests` pull-request job runs `make test-postgres` outside coverage.                                                                                                                                                                                                                                                                                        | New lane.                                                                            |
@@ -126,8 +126,9 @@ selects `2.0.0-rc.2` (`rust-version = "1.100"`), tracked as upstream issue
 ## Representative workloads
 
 Baseline measurements were recorded at revision `ff84d79` (`main`) before
-migration. The detailed methodology, raw runs and before/after comparison are
-recorded in
+migration. The detailed methodology, raw runs recorded in
+[`docs/benchmarks/pgtestkit-v0-9-0-adoption-raw.csv`](benchmarks/pgtestkit-v0-9-0-adoption-raw.csv)
+and before/after comparison are recorded in
 [`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md).
 
 ## Verification status
@@ -135,11 +136,14 @@ recorded in
 Locally verified on 2026-12-17 and 2026-12-18:
 
 - `make test-postgres` runs 11 PostgreSQL tests from warm caches, including sync
-  and async tests that query `SHOW TIME ZONE` immediately after Diesel's own
-  connection setup, proving its `SET TIME ZONE 'UTC'` ran against the extracted
-  server. The strengthened test binary also passed all 11 tests in 26.02 s from
-  a fresh PostgreSQL 19.0.0 cache (`/tmp/fresh-cache-strengthened-251.out`).
-- `make test` passed with all targets enabled: 11 PostgreSQL tests in 2.83 s,
+  and async tests that point the temporary database's default timezone at
+  `America/New_York` through the admin connection and then assert that a fresh
+  Diesel connection reports `SHOW TIME ZONE` as `UTC`, so the assertion fails
+  unless Diesel's own `SET TIME ZONE 'UTC'` ran against the extracted server.
+  The strengthened test binary also passed all 11 tests in 26.02 s from a fresh
+  PostgreSQL 19.0.0 cache; its output is retained in
+  [`docs/benchmarks/pgtestkit-v0-9-0-fresh-cache-strengthened.txt`](benchmarks/pgtestkit-v0-9-0-fresh-cache-strengthened.txt).
+- `make test` passed with all targets enabled: 11 PostgreSQL tests in 2.49 s,
   91 build-standard contract tests, 29 unit tests, the SQLite and property
   suites, and 2 trybuild compile-fail tests. `make lint`, `make typecheck`,
   `make check-fmt`, `make markdownlint`, `make nixie`,
@@ -150,9 +154,11 @@ Locally verified on 2026-12-17 and 2026-12-18:
   failure caused by the host-wide compile wrapper rejecting
   `CARGO_INCREMENTAL=1`. The new and edited PostgreSQL workflow contract tests
   passed directly (11 passed).
-- `make prepare-pg-worker` installs the locked release, reuses a matching
-  install, replaces a simulated 0.8.0 sibling, restores a missing worker, and
-  rejects mismatched output.
+- `make prepare-pg-worker` caches the locked release in
+  `target/pgtestkit-<version>`, reuses it only with a matching
+  `pgtestkit --version` and worker digest stamp, replaces a stale destination
+  or tampered archive worker, reinstalls when the archive worker is missing,
+  accepts a custom `PG_WORKER_PATH` filename, and rejects mismatched output.
 - Repeated and concurrent processes sharing `PG_EMBED_ROOT` pass without
   `PG_PASSWORD`, leave no live `postgres` or `pg_worker` processes, and sweep
   dead data slots.

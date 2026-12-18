@@ -151,12 +151,14 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   refuses `CARGO_INCREMENTAL=1` (`/tmp/test-workflow-contracts-251.out`); the
   edited contract tests pass directly (`11 passed`).
 - [x] (2026-12-18) Addressed the initial CodeRabbit review findings (grammar,
-  baseline tense, postmortem spelling in `dd39283`, ADR amendment banner with
-  ADR 0004, `test-postgres` recipe-scoped Makefile assertions) and replaced the
-  Ubuntu 26.04 mutation-runner assumption with container evidence: 18.6.1 and
-  19.0.0 archives bundle `libxml2.so.2` and pass preflight and server start on
+  baseline tense, postmortem spelling in `dd39283`, `test-postgres`
+  recipe-scoped Makefile assertions) and replaced the Ubuntu 26.04
+  mutation-runner assumption with container evidence: 18.6.1 and 19.0.0
+  archives bundle `libxml2.so.2` and pass preflight and server start on
   `ubuntu:26.04`, while 17.11.0 fails; retained `ubuntu-24.04` on the
-  `postgres-tests` lane as the upstream-verified image.
+  `postgres-tests` lane as the upstream-verified image. The ADR 0001 amendment
+  added at that point was later reverted to keep the historical record
+  unchanged; adoption details remain in ADR 0004.
 - [x] (2026-12-18) Observed GitHub Actions run `50209873509` on `93157b1`:
   `postgres-tests` passed 11 tests in 15.91 s on `ubuntu-24.04` and the MSRV
   job passed; `build-test` failed on postmortem spelling, fixed in `dd39283`.
@@ -170,6 +172,20 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `3188506` (all jobs), following run `50219721702` on `17664a3` (including
   `postgres-tests` and `msrv`). Delivery (readiness, CodeRabbit review and
   merge) is tracked on PR #252.
+- [x] (2026-12-18) Addressed the original-issue assessment findings: cached
+  release binaries under `target/pgtestkit-<version>` with a worker digest
+  stamp, content-bound destination installation, custom `PG_WORKER_PATH`
+  support and the expanded shell tests; restored historical ADR 0001; committed
+  raw benchmark records in `docs/benchmarks/pgtestkit-v0-9-0-adoption-raw.csv`
+  and the fresh-cache test log; and made the UTC connection tests
+  discriminating by setting the temporary database default timezone to
+  `America/New_York`. Re-measured `make prepare-pg-worker` at 3.826 s cold,
+  0.537 s reuse and 0.530 s stale replacement; `make test-postgres` passed 11
+  tests in 2.41 s and `make test` passed all targets with 11 PostgreSQL tests
+  in 2.49 s. `make lint`, `make typecheck`, `make check-fmt`,
+  `make markdownlint`, `make nixie`, `make test-prepare-pg-worker` and the Rust
+  1.86 library MSRV check passed; the workflow contract suite again had the
+  pre-existing host `build_footprint_test` failure (38 passed, 1 failed).
 
 ## Surprises & discoveries
 
@@ -350,16 +366,17 @@ At that baseline, documentation mentions of the harness lived in `README.md`,
 
 Vendoring can be rerun with the same command against the pinned commit; a
 mismatch returns a diff. Worker installation reuses an existing versioned
-directory only after the `pgtestkit --version` check. If a gate fails, read its
-`/tmp` log, apply the fix, and rerun sequentially. No destructive global state
-is changed.
+directory only after the `pgtestkit --version` check and worker digest stamp
+match. If a gate fails, read its `/tmp` log, apply the fix, and rerun
+sequentially. No destructive global state is changed.
 
 ## Outcomes & Retrospective
 
 Adopted `pgtestkit` 0.9.0 as the dev-only embedded-PostgreSQL harness. The
 dependency, import paths (`pgtestkit::fixtures::shared_cluster_handle` and root
-re-exports), worker provisioning (release archive via `cargo binstall` with
-sibling `pgtestkit --version` check), derived `PG_EMBED_ROOT` layout, mutation
+re-exports), worker provisioning (versioned release-archive cache via
+`cargo binstall`, sibling `pgtestkit --version` check, worker digest stamp and
+content-bound destination install), derived `PG_EMBED_ROOT` layout, mutation
 workflow setup and a pull-request `postgres-tests` CI job on `ubuntu-24.04` are
 in place. The unique `PG_RUNTIME_DIR`/`PG_DATA_DIR` run base, `PG_PASSWORD`
 workflow pin, source worker build and profile mapping were retired. The library
@@ -368,9 +385,11 @@ MSRV check at Rust 1.86 and the library dependency graph are unchanged.
 Measured outcomes and limitations are recorded in
 [`docs/pgtestkit-adoption-assessment.md`](../pgtestkit-adoption-assessment.md)
 and
-[`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](../postmortems/pgtestkit-v0-9-0-adoption.md):
+[`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](../postmortems/pgtestkit-v0-9-0-adoption.md),
+with raw records in
+[`docs/benchmarks/pgtestkit-v0-9-0-adoption-raw.csv`](../benchmarks/pgtestkit-v0-9-0-adoption-raw.csv):
 worker provisioning fell from a queued source build (2178 s wall, 71 s CPU) to
-an archive install (2.6 s cold, 1.2 s reuse); warm PostgreSQL suite wall time
+an archive install (3.8 s cold, 0.5 s reuse); warm PostgreSQL suite wall time
 was unchanged within noise; cold-cache disk and time grew with the newer
 PostgreSQL archives (18.6.1/19.0.0 ship timezone data) rather than the library.
 Retained limitations: `smallvec 2.0.0-beta.4` pin (upstream issue #523),
