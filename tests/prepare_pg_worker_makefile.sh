@@ -217,7 +217,8 @@ EOF
 chmod 0755 "$fake_bin/cargo" "$fake_bin/jq" "$fake_bin/flock"
 
 run_make() {
-  PATH="$fake_bin:$PATH" \
+  env --default-signal=HUP,INT,TERM \
+    PATH="$fake_bin:$PATH" \
     PG_WORKER_TEST_LOG="$log_file" \
     CARGO_BUILD_TARGET="$PG_WORKER_TEST_BUILD_TARGET" \
     make -f "$repo_root/Makefile" CURDIR="$workspace" "$@"
@@ -451,11 +452,12 @@ assert_concurrent_preparations_are_serialized() {
 }
 
 assert_signal_during_binstall_does_not_publish_worker() {
-  local output_path="$scratch/output/signal/pg_worker"
-  local ready_file release_file
+  local signal="$1"
+  local expected_status="$2"
+  local output_path="$scratch/output/signal-$signal/pg_worker"
+  local ready_file="$scratch/binstall-shell-$signal.pid"
+  local release_file="$scratch/binstall-release-$signal"
   local make_pid attempts status=0 shell_pid
-  ready_file="$scratch/binstall-shell.pid"
-  release_file="$scratch/binstall-release"
   reset_release_cache
   rm -f "$ready_file" "$release_file"
 
@@ -469,7 +471,7 @@ assert_signal_during_binstall_does_not_publish_worker() {
   while [ ! -s "$ready_file" ]; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 400 ]; then
-      printf 'binstall did not report its recipe shell\n' >&2
+      printf 'binstall did not report its recipe shell for SIG%s\n' "$signal" >&2
       : > "$release_file"
       wait "$make_pid" || true
       exit 1
@@ -477,16 +479,18 @@ assert_signal_during_binstall_does_not_publish_worker() {
     sleep 0.05
   done
   shell_pid="$(cat "$ready_file")"
-  kill -TERM "$shell_pid"
+  kill -"$signal" "$shell_pid"
   : > "$release_file"
   wait "$make_pid" || status=$?
 
   if [ "$status" = 0 ]; then
-    printf 'expected prepare-pg-worker to fail after SIGTERM during binstall\n' >&2
+    printf 'expected prepare-pg-worker to fail after SIG%s during binstall\n' \
+      "$signal" >&2
     exit 1
   fi
-  if ! grep -F -- 'Error 143' "$stderr_file" >/dev/null; then
-    printf 'expected the recipe shell to exit 143 after SIGTERM, got:\n' >&2
+  if ! grep -F -- "Error $expected_status" "$stderr_file" >/dev/null; then
+    printf 'expected the recipe shell to exit %s after SIG%s, got:\n' \
+      "$expected_status" "$signal" >&2
     cat "$stderr_file" >&2
     exit 1
   fi
@@ -617,7 +621,10 @@ assert_missing_archive_worker_triggers_reinstall
 assert_mismatched_archive_is_replaced
 assert_custom_worker_filename_is_installed
 assert_concurrent_preparations_are_serialized
-assert_signal_during_binstall_does_not_publish_worker
+for signal_case in HUP:129 INT:130 TERM:143; do
+  assert_signal_during_binstall_does_not_publish_worker \
+    "${signal_case%%:*}" "${signal_case##*:}"
+done
 assert_fetch_target_and_failed_fetch
 assert_empty_version_stops_before_binstall
 assert_bad_jq_lookup_stops_before_binstall

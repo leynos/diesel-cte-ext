@@ -202,8 +202,11 @@ extracted) than the 18.6.0 archive (44 MB): the 18.6.0 build reported
 while 18.6.1 and 19.0.0 ship it, extracted through hard links by
 `postgresql_archive` 0.22.0. The larger disk footprint and longer cold 19.0.0
 run are therefore an upstream archive-content change, not `pgtestkit` library
-overhead. The baseline and adopted warm medians are within noise of each other,
-and the adopted median includes two extra tests.
+overhead. The baseline and adopted PostgreSQL 18.6.0 warm medians are close
+(2.467 s versus 2.375 s), and the adopted median includes two extra tests. The
+default PostgreSQL 19.0.0 warm median (3.986 s) is higher, consistent with the
+larger archive; the unchanged-within-noise conclusion applies only to the
+same-version comparison.
 
 `make test-postgres` (which runs `prepare-pg-worker`, then
 `cargo test --all-features --test postgres_recursive`) took 22.206 s with a
@@ -239,7 +242,8 @@ coverage and workflow contracts passed.
 
 - **Demonstrated:** Worker provisioning becomes seconds instead of a queued
   source build; cold testing from a fresh cache now extracts timezone data
-  correctly; warm suite wall time is unchanged within noise; concurrent
+  correctly; warm suite wall time at the same PostgreSQL 18.6.0 version is
+  close to baseline (the default 19.0.0 archive is slower); concurrent
   processes sharing one derived root work; dead-slot cleanup leaves only the
   most recent `.lock`/`.pgpass` pair.
 - **Not attributable to the library:** The difference between 18.6.0 and
@@ -325,15 +329,15 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 861 lines and removed 204 lines.
+- Tracked non-documentation changes added 869 lines and removed 205 lines.
   Representative harness and infrastructure changes: `Makefile` +46 net (75
-  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +345 net (474
-  added, 129 removed); the new `postgres_lane_test.py` +143 lines;
+  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +352 net (482
+  added, 130 removed); the new `postgres_lane_test.py` +143 lines;
   `tests/postgres_recursive.rs` +80 net (two new UTC tests, their non-UTC
   database default precondition, plus the import move and module header);
   `ci.yml` +37 net. Repository-owned documentation outside the vendored guides
   (including this postmortem, the ExecPlan, ADR 0004 and the committed
-  benchmark records) added 1388 lines and removed 72.
+  benchmark records) added 1412 lines and removed 72.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's

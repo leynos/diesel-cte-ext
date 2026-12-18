@@ -11,9 +11,9 @@ Status: IMPLEMENTED
 `pgtestkit` is the new name of `pg-embed-setup-unpriv`. Version 0.9.0 is the
 first release published under the new package, crate path and setup binary name
 while keeping the `pg_worker` helper, every `PG_*` environment variable,
-`.pg.toml`, and the cache and data directory layouts unchanged. This repository
-still depends on `pg-embed-setup-unpriv` 0.6.3, so the adoption crosses the
-0.7.0, 0.8.0 and 0.9.0 migrations.
+`.pg.toml`, and the cache and data directory layouts unchanged. At the start of
+this work the repository depended on `pg-embed-setup-unpriv` 0.6.3, so the
+adoption crossed the 0.7.0, 0.8.0 and 0.9.0 migrations.
 
 The observable outcome is that `Cargo.toml` depends on `pgtestkit = "0.9.0"`
 with the `diesel-support` feature, `tests/postgres_recursive.rs` uses the
@@ -215,17 +215,18 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   for the lock holder, confirms contention with a non-blocking probe of the
   same lock mode, and requests the release lock (all bounded), so removing the
   lock or weakening it to a shared lock fails the test without relying on a
-  sleep. A new case sends `SIGTERM` to the recipe shell during `binstall`,
-  asserts the recipe exits 143 and does not publish the worker, rejecting both
-  trap removal and the non-exiting trap. The shell script carries a
+  sleep. Cases send `SIGTERM`, `SIGHUP` and `SIGINT` to the recipe shell during
+  `binstall`, assert the recipe exits with the handler status (143, 129 or 130)
+  and does not publish the worker, rejecting removal of any trap, the
+  non-exiting trap, lock removal and a shared lock. The shell script carries a
   module-level header and `tests/postgres_recursive.rs` states the `pgtestkit`
-  shared-cluster and template-clone contract. Verified the concurrency test
-  rejects both the no-lock and shared-lock mutants.
-  `make test-prepare-pg-worker`, `shellcheck`, `mbake validate Makefile`, the
-  documentation and Rust gates, GitHub Actions run `50247601042` on commit
-  `809361a` (`postgres-tests` 11 tests in 17.96 s, `msrv`, `build-test`) and run
-  `50251386885` on commit `17f4db9` (`postgres-tests` 11 tests in 18.44 s,
-  `msrv`, `build-test`) passed.
+  shared-cluster and template-clone contract. `make test-prepare-pg-worker`,
+  `shellcheck`, `mbake validate Makefile`, the documentation and Rust gates,
+  GitHub Actions run `50247601042` on commit `809361a` (`postgres-tests` 11
+  tests in 17.96 s, `msrv`, `build-test`), run `50251386885` on `17f4db9`
+  (`postgres-tests` 11 tests in 18.44 s, `msrv`, `build-test`) and run
+  `50266145102` on `6efb5aa` (`postgres-tests` 11 tests in 20.87 s, `msrv`,
+  `build-test`) passed.
 
 ## Surprises & discoveries
 
@@ -365,9 +366,10 @@ At that baseline, documentation mentions of the harness lived in `README.md`,
 
 ## Concrete steps
 
-- Update `Cargo.toml` and run
-  `cargo update -p pg-embed-setup-unpriv --precise 0.9.0`/`cargo generate-lockfile`
-  as appropriate so `pgtestkit` 0.9.0 and a single `ortho_config` 0.12 resolve.
+- Update `Cargo.toml` to declare `pgtestkit` 0.9.0 and refresh the lockfile
+  after that manifest change (for example with `cargo generate-lockfile`), then
+  pin `smallvec` as recorded in the decision log so `pgtestkit` 0.9.0 and a
+  single `ortho_config` 0.12 resolve.
 - Update `tests/postgres_recursive.rs` imports to `pgtestkit::fixtures` and
   `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}`; add an
   explicit timezone assertion for a real Diesel connection if not already
@@ -438,19 +440,21 @@ and
 with raw records in
 [`docs/benchmarks/pgtestkit-v0-9-0-adoption-raw.csv`](../benchmarks/pgtestkit-v0-9-0-adoption-raw.csv):
 worker provisioning fell from a queued source build (2178 s wall, 71 s CPU) to
-an archive install (3.8 s cold, 0.5 s reuse); warm PostgreSQL suite wall time
-was unchanged within noise; cold-cache disk and time grew with the newer
-PostgreSQL archives (18.6.1/19.0.0 ship timezone data) rather than the library.
-Retained limitations: `smallvec 2.0.0-beta.4` pin (upstream issue #523),
-sibling binary version proxy (upstream issue #522), composite upgrade guide gap
-(upstream issue #524), mutation runner selector requested from shared-actions
-(issue #774; the default 19.0.0 archive runs on Ubuntu 26.04 in the container
-check), shared-actions issue #776 for the mutation workflow's missing
-`GITHUB_TOKEN` on caller setup and test steps, root-mode execution unverified
-as a normal host user, and the mutation workflow not yet run on GitHub-hosted
-Ubuntu 26.04. The CI `postgres-tests` job passed 11 tests in 15.91 s on
-`ubuntu-24.04` in run `50209873509` and 11 tests in 17.70 s in run
-`50219721702`; the second run follows the `GITHUB_TOKEN` remedy for the HTTP
-403 rate limit observed in run `50218666225`. One pre-existing workflow
-contract test fails on this host because the host-wide compile wrapper rejects
-`CARGO_INCREMENTAL=1`; it is unrelated to this change.
+an archive install (3.8 s cold, 0.5 s reuse); the PostgreSQL 18.6.0 warm suite
+medians were close (2.467 s baseline versus 2.375 s adopted), while the default
+19.0.0 archive was slower (3.986 s) with a larger disk footprint; cold-cache
+disk and time grew with the newer PostgreSQL archives (18.6.1/19.0.0 ship
+timezone data) rather than the library. Retained limitations:
+`smallvec 2.0.0-beta.4` pin (upstream issue #523), sibling binary version proxy
+(upstream issue #522), composite upgrade guide gap (upstream issue #524),
+mutation runner selector requested from shared-actions (issue #774; the default
+19.0.0 archive runs on Ubuntu 26.04 in the container check), shared-actions
+issue #776 for the mutation workflow's missing `GITHUB_TOKEN` on caller setup
+and test steps, root-mode execution unverified as a normal host user, and the
+mutation workflow not yet run on GitHub-hosted Ubuntu 26.04. The CI
+`postgres-tests` job passed 11 tests in 15.91 s on `ubuntu-24.04` in run
+`50209873509` and 11 tests in 17.70 s in run `50219721702`; the second run
+follows the `GITHUB_TOKEN` remedy for the HTTP 403 rate limit observed in run
+`50218666225`. One pre-existing workflow contract test fails on this host
+because the host-wide compile wrapper rejects `CARGO_INCREMENTAL=1`; it is
+unrelated to this change.

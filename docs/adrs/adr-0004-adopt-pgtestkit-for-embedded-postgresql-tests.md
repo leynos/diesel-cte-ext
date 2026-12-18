@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted.
+Accepted on 2026-12-18. Adopt `pgtestkit` 0.9.0 as the dev-only embedded
+PostgreSQL test harness, keep the shared-cluster architecture and Rust 1.86
+library MSRV, and run PostgreSQL tests in a dedicated pull-request lane.
 
 ## Date
 

@@ -19,9 +19,12 @@ which records the 0.9.0 adoption decision.
 The release tag `v0.9.0` is annotated and resolves to commit
 `30f421f5ffa9647fd730bff33cf708223d4b7815`. The crates.io `pgtestkit` 0.9.0
 release has checksum
-`be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`. The files
-were generated from that checkout using `agent-helper-scripts` revision
-`170c087825e98aae753c671ecee79a262264aa64` with:
+`be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`. The
+`scripts/vendor_tagged_guides_cli.py` path named in each generated header is
+the vendoring tool inside the external `agent-helper-scripts` checkout, not a
+script in this repository; the revision, absolute path and invocation follow.
+The files were generated from that checkout using `agent-helper-scripts`
+revision `170c087825e98aae753c671ecee79a262264aa64` with:
 
 ```sh
 uv run --script \
@@ -39,7 +42,9 @@ record and described 0.6.3; it was removed in favour of the imported guides.
 
 Rerunning that command into a fresh directory produces byte-identical copies of
 both vendored files (`diff -u` returns no differences), so the import is
-reproducible from the pinned checkout.
+reproducible from the pinned checkout. The imported guides are kept verbatim,
+including upstream wording such as second-person phrasing, because this
+repository does not hand-edit generated imports.
 
 ## Prerequisite verification
 
