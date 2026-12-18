@@ -310,7 +310,7 @@ Excluding generated vendored guides and the lockfile:
   `postgres_lane_test.py` +143 lines; `tests/postgres_recursive.rs` +46 net
   (two new UTC tests plus the import move); `ci.yml` +37 net. Repository-owned
   documentation outside the vendored guides (including this postmortem, the
-  ExecPlan and ADR 0004) added 1203 lines and removed 86.
+  ExecPlan and ADR 0004) added 1220 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -337,8 +337,10 @@ Excluding generated vendored guides and the lockfile:
   HTTP 403 on shared runners, and its passing runs on commits `93157b1` (11
   tests, 15.91 s) and `17664a3` (11 tests, 17.70 s) are the evidence; the
   mutation workflow has not been run on GitHub-hosted Ubuntu 26.04 and its
-  reusable workflow does not pass `GITHUB_TOKEN` to caller steps, so mutation
-  runs that download a PostgreSQL archive may hit the same rate limit.
+  reusable workflow does not pass `GITHUB_TOKEN` to caller setup or test steps
+  ([shared-actions issue #776](https://github.com/leynos/shared-actions/issues/776)),
+  so mutation runs that download a PostgreSQL archive may hit the same rate
+  limit.
 
 ## Upstream recommendations
 
@@ -397,6 +399,18 @@ Excluding generated vendored guides and the lockfile:
    medium/low; causes unnecessary CI pins and misleads mutation-runner
    planning. Direction: qualify the gap by archive version and update the
    supported-host table.
+6. **Mutation workflow token for setup and test steps** —
+   [shared-actions#776](https://github.com/leynos/shared-actions/issues/776).
+   Observed: `mutation-cargo.yml` at `46fdc6895e463f3b4eb6f015cdb983ba4b4e705f`
+   sets `GITHUB_TOKEN` only for the cargo-mutants install step; "Run setup
+   commands" and "Run mutation testing" receive no token, so caller
+   `cargo binstall` and test-time GitHub release lookups can hit the same
+   unauthenticated HTTP 403 seen in CI run `50218666225`. Affected boundary:
+   reusable workflow step environment. Reproduction: a caller whose
+   `setup-commands` uses `cargo binstall --strategies crate-meta-data` or whose
+   tests list GitHub releases. Impact: medium; mutation runs can fail before
+   testing mutants. Direction: expose `GITHUB_TOKEN: ${{ github.token }}` to
+   those steps under the existing `contents: read` permission.
 
 Related existing upstream reports that informed the evaluation: async database
 helpers (#515), shared-cluster nextest investigation (#517), transient retry

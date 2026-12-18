@@ -190,6 +190,7 @@ Unverified: root-to-`nobody` execution on the host as a normal user (`sudo`
 requires a password; covered only by the container check above), the mutation
 workflow on GitHub-hosted Ubuntu 26.04 (container evidence shows the default
 archive is compatible; its reusable workflow does not pass `GITHUB_TOKEN` to
-caller setup or test steps, so an archive download there may hit the same rate
-limit), and the `build-test` and coverage conclusions on the branch's final
-head commit.
+caller setup or test steps (shared-actions issue
+[#776](https://github.com/leynos/shared-actions/issues/776)), so an archive
+download there may hit the same rate limit), and the `build-test` and coverage
+conclusions on the branch's final head commit.
