@@ -163,7 +163,7 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   The fixture workspace lockfile was regenerated after the harness dropped its
   unused `trybuild` dev-dependency, fixing the hosted `feature-isolation` job on
   `222b23c`.
-- [ ] Draft pull request #249 is open; merge is pending.
+- [ ] Pull request #249 is ready and open; merge is pending.
 
 ## Surprises & discoveries
 
@@ -382,26 +382,28 @@ recorded as generated, and it is refreshed only when a fixture manifest changes.
   fixtures keep their own cluster state and randomly generated passwords, and
   the repair script is idempotent with a failing exit when the archive layout
   changes. Date/Author: 2026-12-09, implementation agent.
-- D19. Decision: record and accept the code, documentation, and file budget
-  overruns instead of splitting the change. Rationale: the final
-  `git diff --numstat` against the comparison base changes 2,317 net Rust,
-  Python, and shell lines against the 900-line code tolerance, 413 net Markdown
-  lines outside this ExecPlan against the 250-line documentation tolerance, and
-  52 non-ExecPlan files (including the generated fixture lockfile) against the
-  30-file tolerance; configuration is 279 net lines excluding the generated
-  lockfile, above its 250-line tolerance. The acceptance criteria require five
-  downstream fixtures, the harness, the CI gate, the embedded-runtime repair,
-  and the migration guide the documentation style guide requires for an
-  observable change; the review round adds the three `feature-absence` fixtures
-  for the compile-time absence proofs. Root-level tests cannot substitute
-  because dev-dependency features unify and conceal the leak. The fixtures and
-  harness are test-only, excluded from the published package, and the harness
-  is split across small modules. Disposition: accepted by the implementation
-  agent within the approved scope; no further threshold is claimed. The two
-  build-gate shell scripts are counted as code, and the existing dispositions
-  cover them. Date/Author: 2026-12-10, implementation agent; revised 2026-12-17
-  with the final base-to-head counts including the three `feature-absence`
-  fixtures.
+- D19. Decision: record and accept the code, documentation, file, and
+  configuration budget overruns instead of splitting the change. Rationale: the
+  committed base-to-head comparison (`7f70d166b4f9bc3c62d51aff31d2df621c2f15bb`
+  to implementation commit `e97e4a9ab520d06398cdcd719fcdd678111bdac8`) changes
+  2,313 net Rust, Python, and shell lines against the 900-line code tolerance,
+  418 net Markdown lines outside this ExecPlan against the 250-line
+  documentation tolerance, and 53 non-ExecPlan files (including the generated
+  fixture lockfile) against the 30-file tolerance; configuration is 284 net
+  lines excluding the generated lockfile, above its 250-line tolerance, and four
+  `.stderr` snapshot files add 20 lines counted separately. The acceptance
+  criteria require five downstream fixtures, the harness, the CI gate, the
+  embedded-runtime repair, and the migration guide the documentation style
+  guide requires for an observable change; the review round adds the three
+  `feature-absence` fixtures for the compile-time absence proofs. Root-level
+  tests cannot substitute because dev-dependency features unify and conceal the
+  leak. The fixtures and harness are test-only, excluded from the published
+  package, and the harness is split across small modules. Disposition: accepted
+  by the implementation agent within the approved scope; no further threshold
+  is claimed. The two build-gate shell scripts are counted as code, and the
+  existing dispositions cover them. Date/Author: 2026-12-10, implementation
+  agent; revised 2026-12-18 with the committed base-to-head counts from the
+  CodeRabbit ExecPlan assessment.
 
 ## Outcomes & retrospective
 
