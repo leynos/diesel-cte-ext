@@ -36,6 +36,42 @@ jobs:
           fi
           rustup toolchain install "${msrv}" --profile minimal --no-self-update
           cargo "+${msrv}" check --lib --locked --all-features
+  postgres-tests:
+    # Ubuntu 24.04, not ubuntu-latest (26.04): the prebuilt PostgreSQL archives
+    # need libxml2.so.2, which 26.04 lacks; pgtestkit's runtime preflight fails
+    # with RuntimeIncompatible there. The users' guide asks consumers to pin
+    # PostgreSQL CI lanes to 24.04 until a compatible archive exists.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      BUILD_PROFILE: debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          install-mold: 'true'
+          # The build-test job owns the cache key for this runner and
+          # lockfile; this job only reads it.
+          save-cache: 'false'
+      - name: Install PostgreSQL runtime and timezone packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tzdata libxml2 libgssapi-krb5-2
+      - name: Prepare pg_worker
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make prepare-pg-worker
+      # The test binary logs the executed test names; the summary counts are
+      # the evidence this lane ran PostgreSQL tests outside cfg(coverage).
+      - name: Run PostgreSQL integration tests
+        env:
+          TZDIR: /usr/share/zoneinfo
+        run: make test-postgres
   build-test:
     runs-on: ubuntu-latest
     permissions:
@@ -97,12 +133,9 @@ jobs:
           output-path: lcov.info
           format: lcov
           # Preserve the pre-#334 behaviour (plain `cargo test`, no
-          # nextest): the embedded PostgreSQL cluster generates a fresh
-          # random superuser password per run while cluster state
-          # persists, so any change to run cadence risks the same
-          # "failed to connect to admin database" rerun trap the
-          # mutation-testing workflow works around. Converting to
-          # nextest is a separate, deliberately verified change.
+          # nextest). The PostgreSQL integration tests are compiled out under
+          # cfg(coverage) and run by the separate postgres-tests job; converting
+          # this lane to nextest is a separate, deliberately verified change.
           use-cargo-nextest: 'false'
           with-ratchet: 'true'
           publish-artefact: 'false'

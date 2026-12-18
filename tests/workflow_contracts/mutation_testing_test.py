@@ -24,19 +24,20 @@ WORKFLOW_PATH = (
 
 #: The exact caller configuration: exclude the unit-test scaffolding
 #: module (survivors there are noise), mirror the repository's
-#: canonical test baseline (`make test` runs --all-features), and pin
-#: PG_PASSWORD so repeated plain `cargo test` runs against the
-#: persistent embedded PostgreSQL cluster keep authenticating (the
-#: library otherwise generates a fresh random password per run, so the
-#: second and subsequent per-mutant runs fail to connect). Every other
-#: input keeps the reusable workflow's default.
+#: canonical test baseline (`make test` runs --all-features), and install
+#: the `pg_worker` matching the locked `pgtestkit` release for every
+#: cluster lifecycle. Every other input keeps the reusable workflow's
+#: default.
 EXPECTED_WITH = {
     # .cargo/config.toml links with mold on Linux; the reusable workflow installs it.
     "install-mold": "true",
     "exclude-globs": "src/test_support.rs",
     "extra-args": "--all-features",
     "setup-commands": (
-        'echo "PG_PASSWORD=cargo-mutants-embedded-pg" >> "$GITHUB_ENV"\n'
+        'pgtestkit_version="$(sed -n \'/^name = "pgtestkit"$/{n;s/^version = "\\(.*\\)"$/\\1/p;q;}\' Cargo.lock)"\n'
+        'test -n "${pgtestkit_version}"\n'
+        'cargo binstall --no-confirm --strategies crate-meta-data "pgtestkit@=${pgtestkit_version}"\n'
+        'test "$(pgtestkit --version)" = "pgtestkit ${pgtestkit_version}"\n'
     ),
 }
 
