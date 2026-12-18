@@ -41,6 +41,6 @@ running tests directly.
   `PG_EMBED_ROOT` root and per-cluster data slots, and `make test` installs
   the locked release archive and verifies it instead of building `pg_worker`
   from source. Recorded in
-  [ADR 0004](adr-0004-adopt-pgtestkit-0-9-0-for-embedded-postgresql-tests.md);
-  see also
+  [ADR 0004](adr-0004-adopt-pgtestkit-for-embedded-postgresql-tests.md); see
+  also
   [`docs/pgtestkit-adoption-assessment.md`](../pgtestkit-adoption-assessment.md).

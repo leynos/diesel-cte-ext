@@ -363,7 +363,7 @@ PostgreSQL archives (18.6.1/19.0.0 ship timezone data) rather than the library.
 Retained limitations: `smallvec 2.0.0-beta.4` pin (upstream issue #523),
 sibling binary version proxy (upstream issue #522), composite upgrade guide gap
 (upstream issue #524), mutation runner selector requested from shared-actions
-(issue #774; the default 19.0.0 archive runs on Ubuntu 26.04 in our container
+(issue #774; the default 19.0.0 archive runs on Ubuntu 26.04 in the container
 check), root-mode execution unverified as a normal host user, and the mutation
 workflow not yet run on GitHub-hosted Ubuntu 26.04. The CI `postgres-tests` job
 passed 11 tests in 15.91 s on `ubuntu-24.04` in run `50209873509`. One

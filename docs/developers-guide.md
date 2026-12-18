@@ -296,9 +296,9 @@ the `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
 re-exports.
 
 The fixture architecture is recorded in
-[`docs/adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md`](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md)
-and the 0.9.0 adoption in
-[ADR 0004](adrs/adr-0004-adopt-pgtestkit-0-9-0-for-embedded-postgresql-tests.md).
+[ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the 0.9.0
+adoption in
+[ADR 0004](adrs/adr-0004-adopt-pgtestkit-for-embedded-postgresql-tests.md).
 
 Use `make test` for the supported local test workflow. `prepare-pg-worker`
 reads the locked `pgtestkit` version from `cargo metadata --locked`, installs

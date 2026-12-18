@@ -2,10 +2,11 @@
 
 This repository-owned document records how `diesel-cte-ext` uses the embedded
 PostgreSQL test harness, which `pgtestkit` 0.9.0 capabilities each site maps
-to, and the provenance of the vendored upstream guides. It complements
-[`docs/adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md`](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md),
-which remains the decision record for the shared-cluster architecture, and
-[`docs/adrs/adr-0004-adopt-pgtestkit-0-9-0-for-embedded-postgresql-tests.md`](adrs/adr-0004-adopt-pgtestkit-0-9-0-for-embedded-postgresql-tests.md),
+to, and the provenance of the vendored upstream guides. It complements the
+shared-cluster decision in
+[ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md), which remains
+the decision record for the shared-cluster architecture, and
+[ADR 0004](adrs/adr-0004-adopt-pgtestkit-for-embedded-postgresql-tests.md),
 which records the 0.9.0 adoption decision.
 
 ## Vendored upstream documentation
@@ -98,7 +99,7 @@ notes:
   `pgtestkit` owns the root-to-`nobody` worker path, which was not verified
   locally as a normal host user because `sudo` requires a password; a container
   check on Ubuntu 26.04 ran `pgtestkit` as root with the worker and `initdb`
-  ran as `nobody`, then `pg_ctl start` and
+  running as `nobody`, then `pg_ctl start` and
   `psql -Atc "SELECT version(); SHOW TIME ZONE;"` as `nobody` returned
   PostgreSQL 19.0 and `UTC`. CI runs on Linux (`ubuntu-24.04` for the
   PostgreSQL lane). macOS and Windows are out of scope for this suite.

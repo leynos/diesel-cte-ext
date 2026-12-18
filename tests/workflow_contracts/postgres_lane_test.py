@@ -12,6 +12,7 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
@@ -117,16 +118,13 @@ def test_lane_sets_up_rust_with_mold_and_does_not_own_the_cache() -> None:
 def _make_target_block(target: str) -> str:
     """Return the Makefile rule lines for *target*, including its recipe."""
     lines = MAKEFILE_PATH.read_text(encoding="utf-8").splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith(f"{target}:"):
-            end = index + 1
-            while end < len(lines) and (
-                lines[end].startswith("\t")
-                or lines[end - 1].rstrip().endswith("\\")
-            ):
-                end += 1
-            return "\n".join(lines[index:end])
-    raise AssertionError(f"Makefile must define a {target} target")
+    start = next(
+        (index for index, line in enumerate(lines) if line.startswith(f"{target}:")),
+        None,
+    )
+    assert start is not None, f"Makefile must define a {target} target"
+    recipe = list(takewhile(lambda line: line.startswith("\t"), lines[start + 1 :]))
+    return "\n".join([lines[start], *recipe])
 
 
 def test_make_target_runs_the_postgres_test_against_all_features() -> None:

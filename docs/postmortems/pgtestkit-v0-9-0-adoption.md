@@ -62,7 +62,7 @@ and provenance record live in
   (CI) lanes to `ubuntu-24.04`. GitHub's `ubuntu-latest` resolved to
   `ubuntu-26.04` in this repository's CI run `50093220812` on 2026-12-17, so
   the new `postgres-tests` job pins `ubuntu-24.04`. The guide measured that gap
-  with the PostgreSQL 17.11.0 archive. Our container check found that the later
+  with the PostgreSQL 17.11.0 archive. The container check found that the later
   18.6.1 and 19.0.0 archives bundle `libxml2.so.2` and `libgssapi_krb5.so.2`
   and pass the preflight and start on Ubuntu 26.04, while 17.11.0 fails with
   both SONAMEs unresolved; the guide's known-gap wording is therefore
@@ -224,8 +224,8 @@ the warm local timings above, and a cached build should be shorter.
   `ubuntu:26.04` run as root with `pg_worker` ran `initdb` and the server as
   `nobody` and returned PostgreSQL 19.0 and `UTC`), `cargo nextest`
   process-per-test behaviour, `rstest-bdd` scenarios, and coverage-instrumented
-  PostgreSQL runs. The CI `postgres-tests` lane has one measurement, the 2
-  minute 21 second job above.
+  PostgreSQL runs. The CI `postgres-tests` lane has one measurement, the
+  2-minute-21-second job above.
 
 ## API flexibility and ergonomics
 
@@ -321,7 +321,7 @@ Excluding generated vendored guides, the lockfile and this postmortem:
   input, so a caller pinning a pre-18.6.1 PostgreSQL archive cannot select
   `ubuntu-24.04` (raised as
   [shared-actions issue #774](https://github.com/leynos/shared-actions/issues/774));
-  the default 19.0.0 archive runs on Ubuntu 26.04 in our container check;
+  the default 19.0.0 archive runs on Ubuntu 26.04 in the container check;
   root-mode execution was not verified as a normal host user; the CI
   `postgres-tests` job passed once on commit `93157b1` (11 tests, 15.91 s) and
   the mutation workflow has not been run on GitHub-hosted Ubuntu 26.04.

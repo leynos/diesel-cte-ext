@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0004: Adopt pgtestkit 0.9.0 for embedded PostgreSQL tests
+# Architectural decision record (ADR) 0004: Adopt pgtestkit for embedded PostgreSQL tests
 
 ## Status
 
