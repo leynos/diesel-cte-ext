@@ -200,7 +200,11 @@ Locally verified on 2026-12-17 and 2026-12-18:
   coverage and the workflow contract tests passed. Run `50241449232` on commit
   `1ed3432` also passed all jobs: `postgres-tests` ran 11 tests in 19.71 s (job
   from 06:37:22 to 06:39:48 UTC, about 2 minutes 26 seconds), `msrv` passed, and
-  `build-test` including coverage and workflow contracts passed.
+  `build-test` including coverage and workflow contracts passed. Run
+  `50247601042` on commit `809361a` also passed all jobs: `postgres-tests` ran
+  11 tests in 17.96 s (job from 07:22:41 to 07:25:22 UTC, about 2 minutes 41
+  seconds), `msrv` passed, and `build-test` including coverage and workflow
+  contracts passed.
 
 Unverified: root-to-`nobody` execution on the host as a normal user (`sudo`
 requires a password; covered only by the container check above) and the

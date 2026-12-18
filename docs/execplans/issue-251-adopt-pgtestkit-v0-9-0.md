@@ -211,13 +211,17 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   recipe keeps temporary-file cleanup on `EXIT` and exits non-zero on `HUP`,
   `INT` and `TERM`, so a signal during `cargo binstall` stops before
   verification or publication. The concurrency shell test now holds the first
-  installation at a deterministic rendezvous until the second preparation
-  requests the release lock (with a bounded timeout), so removing the lock
-  fails the test without relying on a sleep, and a new case sends `SIGTERM` to
-  the recipe shell during `binstall` and asserts the worker is not published.
-  Verified both cases reject the corresponding mutant.
-  `make test-prepare-pg-worker`, `shellcheck`, `mbake validate Makefile` and
-  the documentation gates pass.
+  installation at a deterministic rendezvous until the second preparation waits
+  for the lock holder, confirms contention with a non-blocking probe of the
+  same lock mode, and requests the release lock (all bounded), so removing the
+  lock or weakening it to a shared lock fails the test without relying on a
+  sleep. A new case sends `SIGTERM` to the recipe shell during `binstall` and
+  asserts the worker is not published. Verified the concurrency test rejects
+  both the no-lock and shared-lock mutants, and the signal case rejects the
+  non-exiting trap. `make test-prepare-pg-worker`, `shellcheck`,
+  `mbake validate Makefile`, the documentation gates and GitHub Actions run
+  `50247601042` on commit `809361a` (all jobs: `postgres-tests` 11 tests in
+  17.96 s, `msrv`, and `build-test`) passed.
 
 ## Surprises & discoveries
 

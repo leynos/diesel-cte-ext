@@ -154,17 +154,55 @@ cat > "$fake_bin/flock" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The first caller claims ownership and then takes the real lock. Any later
-# caller announces that it is waiting on the release lock before blocking in
-# the real flock, giving the first caller's installation a deterministic
-# rendezvous point.
+# The first caller claims ownership, takes the real lock and only then
+# reports readiness. A later caller waits for that readiness, probes the same
+# lock mode non-blockingly to prove the lock is actually contended, announces
+# the request to the blocked installer and only then takes the real lock.
+# Removing the lock or weakening it to a shared lock fails this rendezvous.
 if [ -n "${PG_WORKER_TEST_FLOCK_RENDEZVOUS:-}" ]; then
   claimed="$PG_WORKER_TEST_FLOCK_RENDEZVOUS/claimed"
+  ready="$PG_WORKER_TEST_FLOCK_RENDEZVOUS/ready"
   if ( set -o noclobber; printf '%s\n' "$$" > "$claimed" ) 2>/dev/null; then
-    :
-  else
-    : > "$PG_WORKER_TEST_FLOCK_RENDEZVOUS/requested"
+    status=0
+    "$PG_WORKER_TEST_REAL_FLOCK" "$@" || status=$?
+    if [ "$status" -ne 0 ]; then
+      exit "$status"
+    fi
+    : > "$ready"
+    exit 0
   fi
+
+  attempts=0
+  while [ ! -e "$ready" ]; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 400 ]; then
+      printf 'timed out waiting for the release-lock holder to become ready\n' >&2
+      : > "$PG_WORKER_TEST_FLOCK_RENDEZVOUS/requested"
+      exit 70
+    fi
+    sleep 0.05
+  done
+
+  shared=0
+  for arg in "$@"; do
+    case "$arg" in
+      -s|--shared)
+        shared=1
+        ;;
+    esac
+  done
+  lock_fd="${@: -1}"
+  probe=(-n)
+  if [ "$shared" -eq 1 ]; then
+    probe+=(-s)
+  fi
+  probe+=("$lock_fd")
+  if "$PG_WORKER_TEST_REAL_FLOCK" "${probe[@]}"; then
+    : > "$PG_WORKER_TEST_FLOCK_RENDEZVOUS/requested"
+    printf 'release lock probe did not contend; the lock is not exclusive\n' >&2
+    exit 1
+  fi
+  : > "$PG_WORKER_TEST_FLOCK_RENDEZVOUS/requested"
 fi
 exec "$PG_WORKER_TEST_REAL_FLOCK" "$@"
 EOF

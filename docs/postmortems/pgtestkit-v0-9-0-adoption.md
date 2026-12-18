@@ -224,13 +224,16 @@ with HTTP 403 Forbidden from `api.github.com`; after the test step received
 `GITHUB_TOKEN`, run `50219721702` on `17664a3` passed 11 tests in 17.70 s (2
 minutes 9 seconds from job start to completion), so the unauthenticated release
 lookup is a real shared-runner hazard rather than a theoretical one. Run
-`50232807642` on final commit `b4cf302` passed all jobs: `postgres-tests` ran
-11 tests in 19.96 s (job from 05:31:15 to 05:33:47 UTC, 2 minutes 32 seconds),
+`50232807642` on commit `b4cf302` passed all jobs: `postgres-tests` ran 11
+tests in 19.96 s (job from 05:31:15 to 05:33:47 UTC, 2 minutes 32 seconds),
 `msrv` passed, and `build-test` including coverage and workflow contracts
 passed. Run `50241449232` on commit `1ed3432` also passed all jobs:
 `postgres-tests` ran 11 tests in 19.71 s (job from 06:37:22 to 06:39:48 UTC, 2
 minutes 26 seconds), `msrv` passed, and `build-test` including coverage and
-workflow contracts passed.
+workflow contracts passed. Run `50247601042` on commit `809361a` also passed
+all jobs: `postgres-tests` ran 11 tests in 17.96 s (job from 07:22:41 to
+07:25:22 UTC, 2 minutes 41 seconds), `msrv` passed, and `build-test` including
+coverage and workflow contracts passed.
 
 ### Interpretation and limitations
 
@@ -249,10 +252,11 @@ workflow contracts passed.
   `ubuntu:26.04` run as root with `pg_worker` ran `initdb` and the server as
   `nobody` and returned PostgreSQL 19.0 and `UTC`), `cargo nextest`
   process-per-test behaviour, `rstest-bdd` scenarios, and coverage-instrumented
-  PostgreSQL runs. The CI `postgres-tests` lane has four measured job
+  PostgreSQL runs. The CI `postgres-tests` lane has five measured job
   durations, 2 minutes 21 seconds in run `50209873509`, 2 minutes 9 seconds in
-  run `50219721702`, 2 minutes 32 seconds in run `50232807642`, and 2 minutes
-  26 seconds in run `50241449232`; all are single samples on shared runners.
+  run `50219721702`, 2 minutes 32 seconds in run `50232807642`, 2 minutes 26
+  seconds in run `50241449232`, and 2 minutes 41 seconds in run `50247601042`;
+  all are single samples on shared runners.
 
 ## API flexibility and ergonomics
 
@@ -321,15 +325,15 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 809 lines and removed 205 lines.
+- Tracked non-documentation changes added 846 lines and removed 204 lines.
   Representative harness and infrastructure changes: `Makefile` +46 net (75
-  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +295 net (425
-  added, 130 removed); the new `postgres_lane_test.py` +143 lines;
+  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` +333 net (462
+  added, 129 removed); the new `postgres_lane_test.py` +143 lines;
   `tests/postgres_recursive.rs` +77 net (two new UTC tests, their non-UTC
   database default precondition, plus the import move); `ci.yml` +37 net.
   Repository-owned documentation outside the vendored guides (including this
   postmortem, the ExecPlan, ADR 0004 and the committed benchmark records) added
-  1371 lines and removed 72.
+  1384 lines and removed 72.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -357,9 +361,10 @@ Excluding generated vendored guides and the lockfile:
   lookup is rate-limited on shared runners (run `50218666225`), so the lane
   passes `GITHUB_TOKEN` to the test step; its passing runs on commits `93157b1`
   (11 tests, 15.91 s), `17664a3` (11 tests, 17.70 s), `b4cf302` (11 tests,
-  19.96 s), and `1ed3432` (11 tests, 19.71 s) are the evidence; the mutation
-  workflow has not been run on GitHub-hosted Ubuntu 26.04 and its reusable
-  workflow does not pass `GITHUB_TOKEN` to caller setup or test steps
+  19.96 s), `1ed3432` (11 tests, 19.71 s), and `809361a` (11 tests, 17.96 s)
+  are the evidence; the mutation workflow has not been run on GitHub-hosted
+  Ubuntu 26.04 and its reusable workflow does not pass `GITHUB_TOKEN` to caller
+  setup or test steps
   ([shared-actions#776](https://github.com/leynos/shared-actions/issues/776)),
   so mutation runs that download a PostgreSQL archive may hit the same rate
   limit.
