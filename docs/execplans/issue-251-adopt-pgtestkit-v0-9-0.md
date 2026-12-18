@@ -240,6 +240,20 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   the entry script. Local gates passed and GitHub Actions run `50274005545` on
   commit `2636da6` passed all jobs (`postgres-tests` 11 tests, `msrv`,
   `build-test`); the split repair was revalidated before its follow-up push.
+- [x] (2026-12-18) Addressed the final assessment recommendations: added an
+  `[Unreleased]` changelog entry for the harness adoption, `PG_EMBED_ROOT` and
+  worker changes, and clarified that the mutation workflow stopped pinning
+  `PG_PASSWORD` while `pgtestkit` still supports that environment variable.
+  Added a bounded `proptest` over eight representative non-UTC IANA defaults
+  that verifies the recorded database default before checking both sync and
+  async Diesel connections report `UTC`; the fixed-zone regression anchors
+  remain. Split the recursive search and timezone tests into
+  `tests/postgres_recursive_support/search.rs` (254 lines) and
+  `tests/postgres_recursive_support/timezone.rs` (148 lines), leaving
+  `tests/postgres_recursive.rs` at 262 lines, and updated the expected suite
+  count to twelve. GitHub Actions run `50276127102` on `69399c4` passed all jobs
+  (`postgres-tests` 11 tests in 19.75 s, `msrv`, `build-test`); the follow-up
+  head is revalidated before push.
 
 ## Surprises & discoveries
 
@@ -413,10 +427,10 @@ At that baseline, documentation mentions of the harness lived in `README.md`,
   `cargo tree -e dev --locked` shows one `pgtestkit` 0.9.0 and one
   `ortho_config` version.
 - `make test` and the pull-request PostgreSQL lane pass and print a non-zero
-  PostgreSQL test count (eleven test invocations expected with
+  PostgreSQL test count (twelve test invocations expected with
   `--all-features`: the nine existing invocations, including the two `rstest`
-  search-order cases and the property test, plus the two new UTC timezone
-  tests).
+  search-order cases and the property test, plus two fixed UTC timezone tests
+  and one bounded property test over representative non-UTC database defaults).
 - Repeated `cargo test --all-features --test postgres_recursive` runs pass,
   including from a fresh binary cache and with an extraction check for
   `share/timezone/UTC` and `share/timezone/Etc/UTC`.

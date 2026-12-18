@@ -329,24 +329,33 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 Excluding generated vendored guides and the lockfile:
 
-- Tracked non-documentation changes added 1036 lines and removed 353 lines.
+- Tracked non-documentation changes added 1355 lines and removed 584 lines.
   Representative harness and infrastructure changes: `Makefile` +46 net (75
   added, 29 removed); `tests/prepare_pg_worker_makefile.sh` with its sourced
   support and case files +371 net (649 added, 278 removed; split into a 37-line
   entry script, 282-line fixture/support script and 333-line case script to
   respect the 400-line code-file limit); the new `postgres_lane_test.py` +143
-  lines; `tests/postgres_recursive.rs` +80 net (two new UTC tests, their
-  non-UTC database default precondition, plus the import move and module
-  header); `ci.yml` +37 net. Repository-owned documentation outside the
-  vendored guides (including this postmortem, the ExecPlan, ADR 0004 and the
-  committed benchmark records) added 1428 lines and removed 72 (473 and 220
-  added in the ExecPlan and assessment; 455 added in this postmortem).
+  lines; `tests/postgres_recursive.rs` and its two support modules added 417
+  lines and removed 249 (net +168; the file is split into 262-, 254- and
+  148-line modules, and the suite gains two fixed timezone anchors and one
+  bounded `proptest` over eight non-UTC defaults); `ci.yml` +37 net;
+  `CHANGELOG.md` +12. Repository-owned documentation outside the vendored
+  guides (including this postmortem, the ExecPlan, ADR 0004 and the committed
+  benchmark records) added 1483 lines and removed 87 (487 and 225 added in the
+  ExecPlan and assessment; 464 added in this postmortem).
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
   localization crates and the `saphyr` YAML parser. The normal library
   dependency graph was unchanged; `pgtestkit` appears only under
   dev-dependencies, and a single `ortho_config` version (0.12.0) remains.
+- Review-driven additions: a contributor-facing `CHANGELOG.md` entry for the
+  adoption and workflow changes (distinguishing the mutation workflow's removed
+  `PG_PASSWORD` pin from continued `pgtestkit` support for that variable), a
+  bounded `proptest` over eight representative non-UTC IANA defaults covering
+  both sync and async Diesel connections, and a split of the recursive search
+  and timezone tests into support modules so every touched code file is below
+  400 lines.
 - Retired mechanisms: the source `pg_worker` build, `PG_WORKER_PROFILE` and
   its debug/release profile mapping, the unique run base and sticky directory,
   the explicit `PG_RUNTIME_DIR`/`PG_DATA_DIR` pair, and the `PG_PASSWORD`

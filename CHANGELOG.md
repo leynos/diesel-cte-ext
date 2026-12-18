@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Adopt `pgtestkit` 0.9.0 as the dev-only embedded PostgreSQL test harness,
+  replacing `pg-embed-setup-unpriv` 0.6.3. Test runs use
+  `PG_EMBED_ROOT=target/pg-embed`; `make prepare-pg-worker` installs the locked
+  release worker under `target/` with a lock and atomic publication;
+  `make test-postgres` and a pull-request `postgres-tests` lane run the
+  PostgreSQL tests outside coverage. The mutation testing workflow no longer
+  pins `PG_PASSWORD`; the `PG_PASSWORD` environment variable remains supported
+  by `pgtestkit`. The `PG_RUNTIME_DIR` and `PG_DATA_DIR` run-base variables are
+  retired.
+
 ### Fixed
 
 - Stop `WithCte` reporting a static query ID. Its SQL depends on the runtime
