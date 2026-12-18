@@ -300,14 +300,18 @@ versions: the embedded PostgreSQL stack and Diesel match the root lock, while
 some other transitive patch versions differ. Refresh it when a fixture manifest
 changes or the root package version changes.
 
-Run a feature-absence trybuild case on its own with, for example:
+Run a feature-absence trybuild case on its own after fetching the fixture
+workspace dependencies, for example:
 
 ```bash
+cargo fetch --locked --manifest-path tests/feature_isolation/Cargo.toml
 cargo test --manifest-path tests/feature_isolation/Cargo.toml \
   -p feature-absence --test feature_absence --locked --offline
 ```
 
-The `make test-feature-isolation` matrix runs all three cases.
+The fetch is required on a fresh checkout because the test command runs offline;
+`make prepare-feature-isolation` performs the same fetch. The
+`make test-feature-isolation` matrix runs all three cases.
 
 Run the gate with:
 
