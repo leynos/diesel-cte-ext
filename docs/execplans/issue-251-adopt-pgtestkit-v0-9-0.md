@@ -190,6 +190,11 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   timezone-data extraction checks instead of undefined synthetic/timezone-alias
   items, and fixed the review finding that an identical non-executable
   destination worker was not being restored.
+- [x] (2026-12-18) GitHub Actions run `50232807642` on commit `b4cf302` passed
+  all jobs: `postgres-tests` (11 tests, 19.96 s), `msrv`, and `build-test`
+  including coverage and workflow contracts. The local `make test` after the
+  non-executable destination fix passed all targets with 11 PostgreSQL tests in
+  3.12 s, and the CodeRabbit CLI review reported zero findings.
 
 ## Surprises & discoveries
 

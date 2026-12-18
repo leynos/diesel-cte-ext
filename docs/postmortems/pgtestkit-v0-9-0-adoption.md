@@ -222,7 +222,11 @@ the warm local timings above, and a cached build should be shorter. In run
 with HTTP 403 Forbidden from `api.github.com`; after the test step received
 `GITHUB_TOKEN`, run `50219721702` on `17664a3` passed 11 tests in 17.70 s (2
 minutes 9 seconds from job start to completion), so the unauthenticated release
-lookup is a real shared-runner hazard rather than a theoretical one.
+lookup is a real shared-runner hazard rather than a theoretical one. Run
+`50232807642` on final commit `b4cf302` passed all jobs: `postgres-tests` ran
+11 tests in 19.96 s (job from 05:31:15 to 05:33:47 UTC, 2 minutes 32 seconds),
+`msrv` passed, and `build-test` including coverage and workflow contracts
+passed.
 
 ### Interpretation and limitations
 
@@ -241,9 +245,10 @@ lookup is a real shared-runner hazard rather than a theoretical one.
   `ubuntu:26.04` run as root with `pg_worker` ran `initdb` and the server as
   `nobody` and returned PostgreSQL 19.0 and `UTC`), `cargo nextest`
   process-per-test behaviour, `rstest-bdd` scenarios, and coverage-instrumented
-  PostgreSQL runs. The CI `postgres-tests` lane has two measured job durations,
-  2 minutes 21 seconds in run `50209873509` and 2 minutes 9 seconds in run
-  `50219721702`; both are single samples on shared runners.
+  PostgreSQL runs. The CI `postgres-tests` lane has three measured job
+  durations, 2 minutes 21 seconds in run `50209873509`, 2 minutes 9 seconds in
+  run `50219721702`, and 2 minutes 32 seconds in run `50232807642`; all are
+  single samples on shared runners.
 
 ## API flexibility and ergonomics
 
@@ -319,7 +324,7 @@ Excluding generated vendored guides and the lockfile:
   (two new UTC tests, their non-UTC database default precondition, plus the
   import move); `ci.yml` +37 net. Repository-owned documentation outside the
   vendored guides (including this postmortem, the ExecPlan, ADR 0004 and the
-  committed benchmark records) added 1327 lines and removed 86.
+  committed benchmark records) added 1341 lines and removed 86.
 - The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
   (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -346,9 +351,10 @@ Excluding generated vendored guides and the lockfile:
   `postgres-tests` job can fail with HTTP 403 when an unauthenticated release
   lookup is rate-limited on shared runners (run `50218666225`), so the lane
   passes `GITHUB_TOKEN` to the test step; its passing runs on commits `93157b1`
-  (11 tests, 15.91 s) and `17664a3` (11 tests, 17.70 s) are the evidence; the
-  mutation workflow has not been run on GitHub-hosted Ubuntu 26.04 and its
-  reusable workflow does not pass `GITHUB_TOKEN` to caller setup or test steps
+  (11 tests, 15.91 s), `17664a3` (11 tests, 17.70 s), and `b4cf302` (11 tests,
+  19.96 s) are the evidence; the mutation workflow has not been run on
+  GitHub-hosted Ubuntu 26.04 and its reusable workflow does not pass
+  `GITHUB_TOKEN` to caller setup or test steps
   ([shared-actions#776](https://github.com/leynos/shared-actions/issues/776)),
   so mutation runs that download a PostgreSQL archive may hit the same rate
   limit.

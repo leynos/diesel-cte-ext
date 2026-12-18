@@ -191,12 +191,15 @@ Locally verified on 2026-12-17 and 2026-12-18:
   test step and pins it in the lane contract test. Run `50219721702` on
   `17664a3` then passed `postgres-tests`: 11 tests in 17.70 s, job from
   03:46:52 to 03:49:01 UTC (about 2 minutes 9 seconds).
+- GitHub Actions run `50232807642` on commit `b4cf302` passed all jobs:
+  `postgres-tests` ran 11 tests in 19.96 s (job from 05:31:15 to 05:33:47 UTC,
+  about 2 minutes 32 seconds), `msrv` passed, and `build-test` including
+  coverage and the workflow contract tests passed.
 
 Unverified: root-to-`nobody` execution on the host as a normal user (`sudo`
-requires a password; covered only by the container check above), the mutation
-workflow on GitHub-hosted Ubuntu 26.04 (container evidence shows the default
-archive is compatible; its reusable workflow does not pass `GITHUB_TOKEN` to
-caller setup or test steps (shared-actions issue
+requires a password; covered only by the container check above) and the
+mutation workflow on GitHub-hosted Ubuntu 26.04 (container evidence shows the
+default archive is compatible; its reusable workflow does not pass
+`GITHUB_TOKEN` to caller setup or test steps (shared-actions issue
 [#776](https://github.com/leynos/shared-actions/issues/776)), so an archive
-download there may hit the same rate limit), and the `build-test` and coverage
-conclusions on the branch's final head commit.
+download there may hit the same rate limit).
