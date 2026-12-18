@@ -289,24 +289,30 @@ let parts = RecursiveParts::new(
 );
 ```
 
-## Testing with `pg_embedded_setup_unpriv`
+## Testing with `pgtestkit`
 
-The PostgreSQL integration tests use `pg_embedded_setup_unpriv` to run embedded
-PostgreSQL without requiring a system PostgreSQL service. A test process starts
-one shared embedded cluster handle, and each PostgreSQL test receives its own
-temporary database cloned from a template. This keeps database state isolated
-without paying the cost of starting a new server for every test.
+The PostgreSQL integration tests use `pgtestkit` to run embedded PostgreSQL
+without requiring a system PostgreSQL service. A test process starts one shared
+embedded cluster handle, and each PostgreSQL test receives its own temporary
+database cloned from a template. This keeps database state isolated without
+paying the cost of starting a new server for every test.
 
-Use `make test` for the normal workflow. The Makefile runs `prepare-pg-worker`,
-builds the locked `pg_worker` helper, exports `PG_EMBEDDED_WORKER`, and creates
-a unique writable runtime base under `target/pg-embed-runs/<run-id>`.
-`PG_RUNTIME_DIR` and `PG_DATA_DIR` live under that base, which is created with
-the sticky bit set, so the helper can use it safely.
+Use `make test` for the normal workflow. The PostgreSQL test recipes run
+`prepare-pg-worker`, which installs the `pg_worker` helper from the release
+archive matching the locked `pgtestkit` version and verifies that version, then
+export `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`. Under that
+project-local derived root, `pgtestkit` creates a shared install tree and a
+per-cluster data slot with its own lock and password file, sweeps slots whose
+owner has exited, and isolates concurrent test processes. Override
+`PG_EMBED_ROOT` to place the root elsewhere. `make test-postgres` runs only the
+PostgreSQL integration tests through the same worker and root setup.
 
-When bypassing `make test`, unprivileged `cargo test` runs may use the upstream
-defaults. Root-capable runs must prepare `pg_worker` first and export
-`PG_EMBEDDED_WORKER` themselves; run `make prepare-pg-worker`, then set
-`PG_EMBEDDED_WORKER=target/pg_worker`.
+Every `pgtestkit` cluster lifecycle, including unprivileged runs, launches
+`pg_worker`. When bypassing `make test`, run `make prepare-pg-worker` first and
+either put `target` on `PATH` or set
+`PG_EMBEDDED_WORKER="$PWD/target/pg_worker"`. `make prepare-pg-worker` requires
+`cargo-binstall` and network access on a first run; later runs reuse the
+verified installation in `target/`.
 
 The suite deliberately does not use an external PostgreSQL test URL. Embedded
 PostgreSQL keeps local, Continuous Integration, and sandboxed agent runs on the

@@ -74,10 +74,11 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   direct invocations, and update the mutation workflow to install it.
 - Risk: the prior unique `PG_RUNTIME_DIR`/`PG_DATA_DIR` run base and the
   `PG_PASSWORD` workflow pin were workarounds for older sharing behaviour.
-  Mitigation: test repeated runs on 0.9.0 before removing them; keep an explicit
-  justification for any mechanism retained.
-- Risk: `coverage` builds compile the PostgreSQL tests to zero tests. Mitigation:
-  add a pull-request lane that executes them and records the observed count.
+  Mitigation: test repeated runs on 0.9.0 before removing them; keep an
+  explicit justification for any mechanism retained.
+- Risk: `coverage` builds compile the PostgreSQL tests to zero tests.
+  Mitigation: add a pull-request lane that executes them and records the
+  observed count.
 - Risk: the vendoring helper formats Markdown and may need deterministic output.
   Mitigation: rerun the helper and verify the files are unchanged.
 
@@ -93,13 +94,64 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
 - [x] (2026-12-17) Vendored `docs/users-guide.md` and
   `docs/v0-9-0-migration-guide.md` from the verified tag into
   `docs/pgtestkit-users-guide.md` and
-  `docs/pgtestkit-v0-9-0-migration-guide.md` using
-  `agent-helper-scripts` revision `170c087825e98aae753c671ecee79a262264aa64`.
-- [ ] Survey the baseline harness and record baseline measurements.
-- [ ] Migrate the dependency, test code, worker provisioning, Makefile contract
-  tests and CI lane.
-- [ ] Verify gates, PostgreSQL test execution, idempotence and MSRV.
-- [ ] Complete documentation, performance comparison and postmortem.
+  `docs/pgtestkit-v0-9-0-migration-guide.md` using `agent-helper-scripts`
+  revision `170c087825e98aae753c671ecee79a262264aa64`.
+- [x] (2026-12-17) Surveyed the baseline harness at `ff84d79` and wrote
+  `docs/pgtestkit-adoption-assessment.md`; measured the baseline source build of
+  `pg_worker` through `make prepare-pg-worker` (2178.291 s wall in the shared
+  compile queue, `/tmp/bench-baseline-prepare-pg-worker.out`).
+- [x] (2026-12-17) Recorded baseline PostgreSQL test runs at `ff84d79` with
+  `pg-embed-setup-unpriv` 0.6.3 and PostgreSQL 18.6.0: cold single-test 18.995
+  s wall (includes binary download/extraction), warm single-test 1.180 s, full
+  suite parallel 2.548/2.348/2.467 s (9 passed), serial 3.116/3.232 s, fresh
+  root with warm cache 2.562 s, cold cache full suite 8.102 s, concurrent
+  processes sharing one root 2.681/2.750 s. Logs: `/tmp/bench-baseline-*.out`.
+  Reproduced guide vendoring: rerunning the helper into `/tmp/vendor-repro-251`
+  yields byte-identical files (`diff` exit 0).
+- [x] (2026-12-17) Migrated the dependency to `pgtestkit = "0.9.0"`, updated
+  `tests/postgres_recursive.rs` imports to `pgtestkit::fixtures`, and added
+  sync and async UTC timezone connection tests.
+- [x] (2026-12-17) Replaced the source `prepare-pg-worker` recipe with a
+  version-checked `cargo binstall` release install, rewrote
+  `tests/prepare_pg_worker_makefile.sh`, added the `test-postgres` Makefile
+  target, and added the pull-request `postgres-tests` CI job and its contract
+  test.
+- [x] (2026-12-17) Ran and recorded the migrated tests: `make test-postgres`
+  11 passed from cold (22.206 s) and warm (6.089 s / 4.526 s) caches; repeated
+  runs and two concurrent processes sharing `PG_EMBED_ROOT` passed; missing and
+  invalid worker fail with `WorkerBinaryMissing`; simulated version drift is
+  replaced by `make prepare-pg-worker` (4.431 s). Logs:
+  `/tmp/after-make-test-postgres-*.out`, `/tmp/bench-after*.out`,
+  `/tmp/after-no-worker.out`, `/tmp/after-bad-worker.out`,
+  `/tmp/after-prepare-pg-worker-*.out`.
+- [x] (2026-12-17) Strengthened the UTC tests to query `SHOW TIME ZONE`
+  immediately after Diesel's `establish` (sync and async), proving Diesel's own
+  `SET TIME ZONE 'UTC'` ran; `make test-postgres` re-ran and passed 11 tests in
+  12.82 s (`/tmp/test-postgres-251-final.out`).
+- [x] (2026-12-17) Passed `make fmt`, `make check-fmt`, `make markdownlint`,
+  `make nixie`, `make test-prepare-pg-worker`, and the workflow contract tests
+  for the edited files. A `make test` run was stopped by the harness background
+  time limit while `prepare-nested-builds` waited in the shared compile
+  admission queue after two hours; no test failed and the PostgreSQL tests were
+  re-run directly through `make test-postgres`.
+- [x] (2026-12-18) Passed `make lint` (interrogate 100%, yamllint, actionlint,
+  `cargo doc`, clippy with `-D warnings`, Whitaker; `/tmp/lint-251-rerun.out`)
+  and `RUSTFLAGS="" cargo +1.86 check --lib --locked --all-features`
+  (`/tmp/msrv-251.out`).
+- [x] (2026-12-18) Passed `make test` (`/tmp/make-test-251-final.out`): unit
+  tests 29 passed, `build_standard_contract` 91 passed, `postgres_recursive` 11
+  passed in 2.83 s, `search_sql_properties` 1 passed, `sqlite_recursive` 4
+  passed, `sqlite_statement_cache` 4 passed, trybuild 2 passed (and 2 in the
+  warm-up), examples 3 passed. Passed `make typecheck`
+  (`/tmp/typecheck-251.out`). `make test-workflow-contracts`: 38 passed, 1
+  failed — the pre-existing
+  `build_footprint_test.py::
+  test_the_documented_incremental_override_turns_incremental_back_on`,
+  which fails on this host because the host-wide `build-limits-rustc` wrapper
+  refuses `CARGO_INCREMENTAL=1` (`/tmp/test-workflow-contracts-251.out`); the
+  edited contract tests pass directly (`11 passed`).
+- [ ] Finish the postmortem/assessment updates; commit, push, CodeRabbit
+  review, draft PR and merge at equilibrium.
 - [ ] Run CodeRabbit review, create the draft pull request and merge at
   equilibrium.
 
@@ -113,20 +165,41 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   archive; a direct worker version query is an upstream recommendation.
 
 - Observation: `cargo binstall pgtestkit@0.9.0` installs both `pgtestkit` and
-  `pg_worker` from the GitHub release archive in about 2.2 seconds on this host.
-  Evidence: `/tmp/pgtestkit-binstall-test.out`. Impact: the source build in
-  `prepare-pg-worker` can be retired.
+  `pg_worker` from the GitHub release archive in about 2.2 seconds on this
+  host. Evidence: `/tmp/pgtestkit-binstall-test.out`. Impact: the source build
+  in `prepare-pg-worker` can be retired.
 
 - Observation: vendored guide diffs contain only the generated provenance note,
   reflowed prose and revision-pinned absolute URLs to upstream files not
-  imported here. Evidence: `diff -u` against the verified checkout. Impact:
-  the vendoring is faithful to the tagged commit.
+  imported here. Evidence: `diff -u` against the verified checkout. Impact: the
+  vendoring is faithful to the tagged commit.
+
+- Observation: `cargo update` on 2026-12-17 resolved `smallvec 2.0.0-rc.2`
+  through `serde-saphyr 0.0.6` (`serde-saphyr` requires
+  `smallvec = "2.0.0-alpha.11"`), and that pre-release declares
+  `rust-version = "1.100"`, above the pinned 1.99.1 toolchain and the
+  `pgtestkit` 0.9.0 declared Rust 1.94 floor. Upstream's own lockfile pins
+  `smallvec 2.0.0-beta.3`; this repository pinned `smallvec 2.0.0-beta.4`
+  (`rust-version = "1.86"`) with
+  `cargo update -p smallvec@2.0.0-rc.2 --precise 2.0.0-beta.4`. Evidence:
+  `cargo metadata --locked` and `cargo info smallvec@2.0.0-rc.2`. Impact: a
+  fresh dependency resolution needs that pin; recorded as an upstream finding.
+
+- Observation: the 0.6.3-era unique run-base workaround (`PG_EMBED_RUN_ID`,
+  `PG_EMBED_BASE`, explicit `PG_RUNTIME_DIR`/`PG_DATA_DIR`, sticky mode) is
+  superseded by the documented `PG_EMBED_ROOT` derived-root layout: 0.9.0
+  claims per-cluster data slots, maintains per-slot password files, sweeps dead
+  slots, and isolates concurrent test processes. Evidence: upstream
+  `docs/users-guide.md` "Per-cluster data directories" and
+  `src/bootstrap/prepare/{layout,cluster_slot}`. Impact: the Makefile and
+  documentation now use `PG_EMBED_ROOT=target/pg-embed`; verification is
+  pending.
 
 ## Decision Log
 
 - Decision: Execute the plan immediately without a separate approval pause.
-  Rationale: the task explicitly authorizes implementation, verification,
-  push, draft PR creation and merge, and the repository's `AGENTS.md` requires
+  Rationale: the task explicitly authorizes implementation, verification, push,
+  draft PR creation and merge, and the repository's `AGENTS.md` requires
   keeping the ExecPlan current during execution. Date/Author: 2026-12-17,
   implementation agent.
 
@@ -138,9 +211,15 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
 
 - Decision: Provision `pg_worker` from the release archive with `cargo binstall`
   and verify the installed archive's `pgtestkit --version` against the locked
-  `pgtestkit` version. Rationale: the issue prefers the release archive and asks
-  for a version check rather than convention; `pg_worker` exposes no version
-  flag at 0.9.0. Date/Author: 2026-12-17, implementation agent.
+  `pgtestkit` version. Rationale: the issue prefers the release archive and
+  asks for a version check rather than convention; `pg_worker` exposes no
+  version flag at 0.9.0. Date/Author: 2026-12-17, implementation agent.
+
+- Decision: Replace the unique per-invocation `PG_RUNTIME_DIR`/`PG_DATA_DIR`
+  run base with `PG_EMBED_ROOT=target/pg-embed`. Rationale: 0.9.0's derived
+  root supplies per-cluster data slots, per-slot password files, dead-slot
+  sweeping and concurrency isolation, retiring the 0.6.3 workaround rather than
+  retaining it. Date/Author: 2026-12-17, implementation agent.
 
 ## Context and orientation
 
@@ -149,15 +228,16 @@ consumer is `tests/postgres_recursive.rs`, gated by
 `#![cfg(all(feature = "postgres", not(coverage)))]`, with eight calls to
 `shared_cluster_handle()`, template database creation and sync/async Diesel
 connections. `Makefile` builds `pg_worker` from source by locating the locked
-`pg-embed-setup-unpriv` package with `jq`; `tests/prepare_pg_worker_makefile.sh`
-tests that recipe. `.github/workflows/ci.yml` runs `make test-prepare-pg-worker`
-and the coverage lane, while the mutation workflow sets `PG_PASSWORD` and
-assumes no worker is needed for unprivileged runs.
+`pg-embed-setup-unpriv` package with `jq`;
+`tests/prepare_pg_worker_makefile.sh` tests that recipe.
+`.github/workflows/ci.yml` runs `make test-prepare-pg-worker` and the coverage
+lane, while the mutation workflow sets `PG_PASSWORD` and assumes no worker is
+needed for unprivileged runs.
 
 Documentation mentions of the harness live in `README.md`,
-`docs/users-guide.md`, `docs/developers-guide.md`, `AGENTS.md` and the
-vendored `docs/pg-embed-setup-unpriv-users-guide.md`. The latter is superseded
-by `docs/pgtestkit-users-guide.md`, together with
+`docs/users-guide.md`, `docs/developers-guide.md`, `AGENTS.md` and the vendored
+`docs/pg-embed-setup-unpriv-users-guide.md`. The latter is superseded by
+`docs/pgtestkit-users-guide.md`, together with
 `docs/pgtestkit-v0-9-0-migration-guide.md`.
 
 ## Milestones
@@ -180,9 +260,9 @@ by `docs/pgtestkit-users-guide.md`, together with
 
 ## Concrete steps
 
-- Update `Cargo.toml` and run `cargo update -p pg-embed-setup-unpriv --precise
-  0.9.0`/`cargo generate-lockfile` as appropriate so `pgtestkit` 0.9.0 and a
-  single `ortho_config` 0.12 resolve.
+- Update `Cargo.toml` and run
+  `cargo update -p pg-embed-setup-unpriv --precise 0.9.0`/`cargo generate-lockfile`
+  as appropriate so `pgtestkit` 0.9.0 and a single `ortho_config` 0.12 resolve.
 - Update `tests/postgres_recursive.rs` imports to `pgtestkit::fixtures` and
   `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}`; add an
   explicit timezone assertion for a real Diesel connection if not already
@@ -192,11 +272,11 @@ by `docs/pgtestkit-users-guide.md`, together with
   variables and rewrite `tests/prepare_pg_worker_makefile.sh` to cover
   successful install, reuse, metadata failure, binstall failure and version
   mismatch.
-- Update `.github/workflows/ci.yml` with a pull-request step or job that installs
-  the worker and runs `cargo test --all-features --test postgres_recursive`
-  outside coverage, logging the test count. Update
-  `.github/workflows/mutation-testing.yml` and its contract test for worker
-  provisioning and the policy for `PG_PASSWORD`.
+- Update `.github/workflows/ci.yml` with a pull-request step or job that
+  installs the worker and runs
+  `cargo test --all-features --test postgres_recursive` outside coverage,
+  logging the test count. Update `.github/workflows/mutation-testing.yml` and
+  its contract test for worker provisioning and the policy for `PG_PASSWORD`.
 - Update repository docs and vendored-guide links; remove the superseded
   `docs/pg-embed-setup-unpriv-users-guide.md`.
 - Run `make fmt`, `make check-fmt`, `make markdownlint`, `make nixie`,
@@ -209,11 +289,14 @@ by `docs/pgtestkit-users-guide.md`, together with
 
 - `rg 'pg-embed-setup-unpriv|pg_embedded_setup_unpriv'` finds no active
   dependency, crate path, binary name or link; historical ADR/ExecPlans remain.
-- `cargo tree -e normal --locked` shows no `pgtestkit`; `cargo tree -e dev
-  --locked` shows one `pgtestkit` 0.9.0 and one `ortho_config` version.
+- `cargo tree -e normal --locked` shows no `pgtestkit`;
+  `cargo tree -e dev --locked` shows one `pgtestkit` 0.9.0 and one
+  `ortho_config` version.
 - `make test` and the pull-request PostgreSQL lane pass and print a non-zero
-  PostgreSQL test count (eight tests expected: six synchronous plus two async
-  when the `async` feature is enabled).
+  PostgreSQL test count (eleven test invocations expected with
+  `--all-features`: the nine existing invocations, including the two `rstest`
+  search-order cases and the property test, plus the two new UTC timezone
+  tests).
 - Repeated `cargo test --all-features --test postgres_recursive` runs pass,
   including from a fresh binary cache and with an extraction check for
   `share/timezone/UTC` and `share/timezone/Etc/UTC`.
@@ -226,11 +309,33 @@ by `docs/pgtestkit-users-guide.md`, together with
 
 Vendoring can be rerun with the same command against the pinned commit; a
 mismatch returns a diff. Worker installation reuses an existing versioned
-directory only after the `pgtestkit --version` check. If a gate fails, read
-its `/tmp` log, apply the fix, and rerun sequentially. No destructive global
-state is changed.
+directory only after the `pgtestkit --version` check. If a gate fails, read its
+`/tmp` log, apply the fix, and rerun sequentially. No destructive global state
+is changed.
 
 ## Outcomes & Retrospective
 
-Pending implementation. This section will record what changed, the measured
-before/after results, and any retained limitations.
+Adopted `pgtestkit` 0.9.0 as the dev-only embedded-PostgreSQL harness. The
+dependency, import paths (`pgtestkit::fixtures::shared_cluster_handle` and root
+re-exports), worker provisioning (release archive via `cargo binstall` with
+sibling `pgtestkit --version` check), derived `PG_EMBED_ROOT` layout, mutation
+workflow setup and a pull-request `postgres-tests` CI job on `ubuntu-24.04` are
+in place. The unique `PG_RUNTIME_DIR`/`PG_DATA_DIR` run base, `PG_PASSWORD`
+workflow pin, source worker build and profile mapping were retired. The library
+MSRV check at Rust 1.86 and the library dependency graph are unchanged.
+
+Measured outcomes and limitations are recorded in
+[`docs/pgtestkit-adoption-assessment.md`](../pgtestkit-adoption-assessment.md)
+and
+[`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](../postmortems/pgtestkit-v0-9-0-adoption.md):
+worker provisioning fell from a queued source build (2178 s wall, 71 s CPU) to
+an archive install (2.6 s cold, 1.2 s reuse); warm PostgreSQL suite wall time
+was unchanged within noise; cold-cache disk and time grew with the newer
+PostgreSQL archives (18.6.1/19.0.0 ship timezone data) rather than the library.
+Retained limitations: `smallvec 2.0.0-beta.4` pin (upstream issue #523),
+sibling binary version proxy (upstream issue #522), composite upgrade guide gap
+(upstream issue #524), mutation runner image pinned upstream (shared-actions
+issue #774), root-mode execution unverified locally, and the CI PostgreSQL lane
+not yet observed. One pre-existing workflow contract test fails on this host
+because the host-wide compile wrapper rejects `CARGO_INCREMENTAL=1`; it is
+unrelated to this change.

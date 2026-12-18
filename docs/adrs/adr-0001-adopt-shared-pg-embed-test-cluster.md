@@ -28,3 +28,15 @@ running tests directly.
   builds the locked `pg_worker` binary and exports `PG_EMBEDDED_WORKER`.
 - Direct `cargo test` remains available for unprivileged workflows, but root
   workflows that bypass `make test` must export `PG_EMBEDDED_WORKER` themselves.
+
+## Amendments
+
+- 2026-12-17: The harness dependency moved from `pg-embed-setup-unpriv` 0.6.3 to
+  `pgtestkit` 0.9.0. The shared-cluster, template-clone and
+  `PG_EMBEDDED_WORKER` decisions stand; fixture imports use
+  `pgtestkit::fixtures::shared_cluster_handle`. Local `PG_RUNTIME_DIR`,
+  `PG_DATA_DIR` and `PG_PASSWORD` ownership was retired in favour of the derived
+  `PG_EMBED_ROOT` root and per-cluster data slots, and `make test` installs
+  the locked release archive and verifies it instead of building `pg_worker`
+  from source. See
+  [`docs/pgtestkit-adoption-assessment.md`](../pgtestkit-adoption-assessment.md).

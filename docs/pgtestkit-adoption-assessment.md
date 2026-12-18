@@ -1,0 +1,160 @@
+# pgtestkit adoption assessment
+
+This repository-owned document records how `diesel-cte-ext` uses the embedded
+PostgreSQL test harness, which `pgtestkit` 0.9.0 capabilities each site maps
+to, and the provenance of the vendored upstream guides. It complements
+[`docs/adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md`](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md),
+which remains the decision record for the shared-cluster architecture.
+
+## Vendored upstream documentation
+
+| Local file                                 | Upstream source                  | Tag      | Commit SHA                                 |
+| ------------------------------------------ | -------------------------------- | -------- | ------------------------------------------ |
+| `docs/pgtestkit-users-guide.md`            | `docs/users-guide.md`            | `v0.9.0` | `30f421f5ffa9647fd730bff33cf708223d4b7815` |
+| `docs/pgtestkit-v0-9-0-migration-guide.md` | `docs/v0-9-0-migration-guide.md` | `v0.9.0` | `30f421f5ffa9647fd730bff33cf708223d4b7815` |
+
+The release tag `v0.9.0` is annotated and resolves to commit
+`30f421f5ffa9647fd730bff33cf708223d4b7815`. The crates.io `pgtestkit` 0.9.0
+release has checksum
+`be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`. The files
+were generated from that checkout using `agent-helper-scripts` revision
+`170c087825e98aae753c671ecee79a262264aa64` with:
+
+```sh
+uv run --script \
+  /home/leynos/git/agent-helper-scripts/scripts/vendor_tagged_guides_cli.py \
+  --tag v0.9.0 \
+  --repository leynos/pg-embed-setup-unpriv \
+  --source /tmp/pgtestkit-src/docs \
+  --output docs \
+  --map users-guide.md=pgtestkit-users-guide.md \
+  --map v0-9-0-migration-guide.md=pgtestkit-v0-9-0-migration-guide.md
+```
+
+The earlier `docs/pg-embed-setup-unpriv-users-guide.md` had no provenance
+record and described 0.6.3; it was removed in favour of the imported guides.
+
+Rerunning that command into a fresh directory produces byte-identical copies of
+both vendored files (`diff -u` returns no differences), so the import is
+reproducible from the pinned checkout.
+
+## Prerequisite verification
+
+The adoption prerequisites were checked independently of the upstream release
+notes:
+
+- crates.io published `pgtestkit` 0.9.0 on 2026-12-17 with SHA-256 checksum
+  `be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`. The
+  downloaded `.crate` matches that checksum.
+- The annotated `v0.9.0` tag resolves to commit
+  `30f421f5ffa9647fd730bff33cf708223d4b7815`; the crate's
+  `.cargo_vcs_info.json` records that commit. Diffing the extracted crate's
+  `src/`, `docs/` and `Cargo.toml.orig` against the tagged checkout shows no
+  differences.
+- The `x86_64-unknown-linux-gnu` release archive matches its published SHA-256
+  checksum and contains both `pgtestkit` and `pg_worker`. `pgtestkit --version`
+  reports `pgtestkit 0.9.0`; `pg_worker` has no version flag and rejects
+  `--version` as an invalid operation.
+- `cargo binstall --strategies crate-meta-data pgtestkit@=0.9.0` installs both
+  binaries from the release archive without falling back to a source build.
+
+## Harness inventory and classification
+
+| Site                                           | Ownership, configuration and isolation                                                                  | `pgtestkit` 0.9.0 mapping                                                                                                                                                                | Classification                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `Cargo.toml` dev-dependency                    | Test-only dependency with `diesel-support`.                                                             | `pgtestkit = "0.9.0"` with `diesel-support`.                                                                                                                                             | Directly migratable.                                          |
+| `tests/postgres_recursive.rs` imports          | Hidden `test_support` module imports.                                                                   | `pgtestkit::fixtures::shared_cluster_handle` and root re-exports.                                                                                                                        | Directly migratable.                                          |
+| Shared cluster handle                          | Process-wide singleton, stopped by the library shutdown hook; no process-environment mutation.          | `fixtures::shared_cluster_handle`.                                                                                                                                                       | Retained; documented fixture path adopted.                    |
+| `templated_database` helper                    | Per-test `TemporaryDatabase` cloned from `cte_ext_template`, unique counter names, RAII drop.           | `ensure_template_exists` and `temporary_database_from_template`.                                                                                                                         | Directly migratable.                                          |
+| Sync Diesel connection                         | `diesel_connection` against the temporary database; Diesel runs `SET TIME ZONE 'UTC'`.                  | Same documented helper; `SHOW TIME ZONE` regression test immediately after connect.                                                                                                      | Retained; verified.                                           |
+| Async Diesel connection                        | Builds a Tokio runtime in a synchronous test and connects to `temp_db.url()`.                           | Shared cluster handle stays synchronous; URL is passed to `AsyncPgConnection`.                                                                                                           | Retained; `async-api` feature not needed.                     |
+| `Makefile` `prepare-pg-worker`                 | Source-built `pg_worker` located by package name; profile derivation; version only implied by lockfile. | Install release archive with `cargo binstall` for the locked version; verify `pgtestkit --version` and worker presence.                                                                  | Requires adaptation.                                          |
+| `tests/prepare_pg_worker_makefile.sh`          | Contract tests for profile mapping and fail-fast flow.                                                  | Rewritten for archive install, reuse, mismatch, missing worker and failure paths.                                                                                                        | Requires adaptation.                                          |
+| `PG_RUNTIME_DIR`/`PG_DATA_DIR`/unique run base | Unique target-local run base and sticky bit from 0.6.3 rerun workaround.                                | `PG_EMBED_ROOT=target/pg-embed` gives a project-local derived root with per-cluster data slots, per-slot passwords, concurrency isolation and dead-slot sweeping.                        | Workaround retired; verified by repeated and concurrent runs. |
+| `PG_EMBEDDED_WORKER`                           | Exported by `make test`; direct callers export manually.                                                | Required for every lifecycle since 0.9.0.                                                                                                                                                | Retained and documented.                                      |
+| CI `build-test` coverage lane                  | Runs under `cargo llvm-cov`, which sets `cfg(coverage)` and compiles PostgreSQL tests to zero tests.    | New `postgres-tests` pull-request job runs `make test-postgres` outside coverage.                                                                                                        | New lane.                                                     |
+| Mutation workflow `PG_PASSWORD`                | Workaround for random passwords in 0.6.3 persistent clusters.                                           | Derived-root per-cluster slots give each test process its own slot and password file; `setup-commands` installs the matching `pg_worker` and verifies its sibling `pgtestkit --version`. | Removed; verified by repeated runs.                           |
+| Mutation workflow runner image                 | Reusable workflow hard-codes `ubuntu-latest`, now Ubuntu 26.04, which lacks `libxml2.so.2`.             | `pgtestkit` 0.9.0's runtime preflight rejects the prebuilt archives there; raised as shared-actions issue #774 (add a `runs-on` input).                                                  | Upstream blocker for automated mutation runs; documented.     |
+| `.github/workflows/ci.yml` tzdata/`TZDIR`      | Ensures timezone database exists.                                                                       | `pgtestkit` still needs host `tzdata`/`TZDIR`.                                                                                                                                           | Retained.                                                     |
+| Timezone alias workaround (PR #249 only)       | Restores hard links dropped by old `postgresql_archive`.                                                | 0.9.0 uses `postgresql_archive` 0.22.0, which extracts hard links.                                                                                                                       | Not needed; verified on 18.6.1 and 19.0.0 caches.             |
+| PR #249 `scripts/prepare_embedded_postgres.sh` | Setup-binary provisioning for feature-isolation fixtures.                                               | Superseded by worker install plus library runtime; sequence after #249.                                                                                                                  | Deferred to #249 sequencing.                                  |
+
+## Cross-cutting harness concerns
+
+- **Lifecycle ownership and cleanup.** `shared_cluster_handle()` owns the
+  process-wide cluster, including its shutdown hook; each test owns a
+  `TemporaryDatabase` dropped on scope exit. Derived-root slots and dead-slot
+  sweeping replace the old per-invocation base. The repository has no custom
+  timeout, retry, cancellation or cleanup code; `pgtestkit`'s defaults govern
+  them.
+- **Settings sourcing.** The Makefile exports `PG_EMBEDDED_WORKER` and
+  `PG_EMBED_ROOT`; the library reads the remaining settings from its defaults.
+  The repository uses no `.pg.toml`, `PG_CONFIG_PATH`, or in-process
+  environment mutation, so the 0.9.0 injected-environment APIs are not needed
+  by these tests.
+- **Privilege and platform.** Local and CI PostgreSQL tests run unprivileged.
+  `pgtestkit` owns the root-to-`nobody` worker path, which was not verified
+  locally because `sudo` requires a password; CI runs on Linux (`ubuntu-24.04`
+  for the PostgreSQL lane). macOS and Windows are out of scope for this suite.
+- **Errors and observability.** Bootstrap and worker failures surface as typed
+  `BootstrapError` values (for example `WorkerBinaryMissing`) and propagate
+  through the test `Result`; a missing worker or invalid `PG_EMBEDDED_WORKER`
+  fails the test rather than skipping it. The repository does not install a
+  tracing subscriber in tests.
+
+## Requirements and boundaries
+
+The harness must remain a dev-dependency only, preserve `rust-version = "1.86"`
+and the library-only MSRV check, keep backend and async feature selection
+independent, run against a real `PostgreSQL` cluster with per-test template
+clones, and avoid process-environment mutation. No site requires an undocumented
+`pgtestkit` API. `pg_worker` has no version query at 0.9.0, so alignment is
+checked through the sibling `pgtestkit --version` binary from the same release
+archive (upstream issue
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)).
+`Cargo.lock` pins `smallvec 2.0.0-beta.4` because a fresh resolver 2 resolution
+selects `2.0.0-rc.2` (`rust-version = "1.100"`), tracked as upstream issue
+[#523](https://github.com/leynos/pg-embed-setup-unpriv/issues/523).
+
+## Representative workloads
+
+Baseline measurements were recorded at revision `ff84d79` (`main`) before
+migration. The detailed methodology, raw runs and before/after comparison are
+recorded in
+[`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md).
+
+## Verification status
+
+Locally verified on 2026-12-17 and 2026-12-18:
+
+- `make test-postgres` runs 11 PostgreSQL tests from warm caches, including sync
+  and async tests that query `SHOW TIME ZONE` immediately after Diesel's own
+  connection setup, proving its `SET TIME ZONE 'UTC'` ran against the extracted
+  server. The strengthened test binary also passed all 11 tests in 26.02 s from
+  a fresh PostgreSQL 19.0.0 cache (`/tmp/fresh-cache-strengthened-251.out`).
+- `make test` passed with all targets enabled: 11 PostgreSQL tests in 2.83 s,
+  91 build-standard contract tests, 29 unit tests, the SQLite and property
+  suites, and 2 trybuild compile-fail tests. `make lint`, `make typecheck`,
+  `make check-fmt`, `make markdownlint`, `make nixie`,
+  `make test-prepare-pg-worker`, and
+  `RUSTFLAGS="" cargo +1.86 check --lib --locked --all-features` passed. The
+  workflow contract suite reported 38 passed and 1 failed: the pre-existing
+  `build_footprint_test.py::test_the_documented_incremental_override_turns_incremental_back_on`
+  failure caused by the host-wide compile wrapper rejecting
+  `CARGO_INCREMENTAL=1`. The new and edited PostgreSQL workflow contract tests
+  passed directly (11 passed).
+- `make prepare-pg-worker` installs the locked release, reuses a matching
+  install, replaces a simulated 0.8.0 sibling, restores a missing worker, and
+  rejects mismatched output.
+- Repeated and concurrent processes sharing `PG_EMBED_ROOT` pass without
+  `PG_PASSWORD`, leave no live `postgres` or `pg_worker` processes, and sweep
+  dead data slots.
+- Fresh PostgreSQL 18.6.1 and 19.0.0 caches contain `share/timezone/UTC` and
+  `share/timezone/Etc/UTC`.
+- A missing worker fails with `BootstrapErrorKind::WorkerBinaryMissing`; an
+  invalid `PG_EMBEDDED_WORKER` path reports the path and I/O error.
+- Rerunning the vendoring command produces byte-identical guides.
+
+Unverified: root-to-`nobody` execution (local `sudo` requires a password), the
+GitHub Actions `postgres-tests` job (to be observed on the pull request), and
+the mutation workflow runner image (shared-actions issue #774).

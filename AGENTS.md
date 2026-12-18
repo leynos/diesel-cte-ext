@@ -237,16 +237,17 @@ project:
     Whitaker runs under the toolchain its installer manages. Its `RUSTFLAGS` is
     set literally to `-D warnings`, so it receives neither the `mold` linker flag
     nor any inherited `RUSTFLAGS`.
-  - `make test` first runs `make prepare-pg-worker`, which builds the locked
-    `pg_worker` helper used by the PostgreSQL tests, and then executes:
+  - `make test` first runs `make prepare-pg-worker`, which installs the
+    `pg_worker` helper matching the locked `pgtestkit` release and verifies its
+    version, and then executes:
 
     ```sh
     cargo test --all-targets --all-features
     ```
 
     with `RUSTFLAGS` composed from any inherited value, `-D warnings`, and (on
-    Linux) the `mold` linker flag, and with the `PG_EMBEDDED_WORKER`,
-    `PG_RUNTIME_DIR`, and `PG_DATA_DIR` variables set.
+    Linux) the `mold` linker flag, and with the `PG_EMBEDDED_WORKER` and
+    `PG_EMBED_ROOT` variables set.
     Use `make fmt` (`cargo fmt --all`, then `mdtablefix` and `markdownlint-cli2
     --fix` on Markdown files) to apply formatting fixes reported by the
     formatter check.
