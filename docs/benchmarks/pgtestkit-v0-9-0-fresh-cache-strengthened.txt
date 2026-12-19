@@ -1,0 +1,14 @@
+running 11 tests
+test diesel_connection_uses_utc_timezone ... ok
+test non_recursive_cte_returns_seed ... ok
+test recursive_search_order_uses_postgres_search_clause::case_1_breadth_first ... ok
+test recursive_sequence_via_async_conn ... ok
+test async_diesel_connection_uses_utc_timezone ... ok
+test async_recursive_query_fragments_can_use_diesel_dsl ... ok
+test recursive_query_fragments_can_use_diesel_dsl ... ok
+test recursive_sequence_via_sync_conn ... ok
+test recursive_search_order_uses_postgres_search_clause::case_2_depth_first ... ok
+test templated_databases_isolate_state_on_shared_cluster ... ok
+test recursive_search_order_matches_generated_tree ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.02s

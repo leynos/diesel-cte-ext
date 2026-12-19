@@ -1,7 +1,7 @@
-.PHONY: help all clean test test-feature-isolation prepare-feature-isolation \
+.PHONY: help all clean test test-postgres test-feature-isolation prepare-feature-isolation \
 	build release lint typecheck fmt check-fmt markdownlint nixie \
-	fetch-locked prepare-pg-worker prepare-embedded-postgres prepare-nested-builds \
-	spelling test-prepare-pg-worker test-workflow-contracts interrogate
+	fetch-locked prepare-pg-worker prepare-nested-builds spelling \
+	test-prepare-pg-worker test-workflow-contracts interrogate
 
 
 TARGET ?= libdiesel-cte-ext.rlib
@@ -56,22 +56,9 @@ TYPOS_CONFIG_BUILDER = uv tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
 	typos-config-builder
 PG_WORKER_PATH ?= $(CURDIR)/target/pg_worker
-PG_WORKER_PROFILE ?= dev
-PG_EMBED_SETUP_PATH ?= $(CURDIR)/target/pg_embedded_setup_unpriv
-PG_EMBED_VERSION_REQ ?= =18.6.1
-PG_TIMEZONE_ALIASES ?= python3 scripts/restore_postgres_timezone_aliases.py
-PG_WORKER_DEBUG_PROFILES := dev test
-PG_WORKER_RELEASE_PROFILES := release bench
-PG_WORKER_IS_DEBUG_PROFILE = $(filter $(PG_WORKER_DEBUG_PROFILES),$(PG_WORKER_PROFILE))
-PG_WORKER_IS_RELEASE_PROFILE = $(filter $(PG_WORKER_RELEASE_PROFILES),$(PG_WORKER_PROFILE))
-PG_WORKER_DEFAULT_BUILD_DIR = $(if $(PG_WORKER_IS_RELEASE_PROFILE),release,$(PG_WORKER_PROFILE))
-PG_WORKER_BUILD_DIR = $(if $(PG_WORKER_IS_DEBUG_PROFILE),debug,$(PG_WORKER_DEFAULT_BUILD_DIR))
-ifndef PG_EMBED_RUN_ID
-PG_EMBED_RUN_ID := $(shell printf '%s-%s' "$$(date +%s)" $$$$)
-endif
-PG_EMBED_BASE ?= $(CURDIR)/target/pg-embed-runs/$(PG_EMBED_RUN_ID)
-PG_RUNTIME_DIR ?= $(PG_EMBED_BASE)/runtime
-PG_DATA_DIR ?= $(PG_EMBED_BASE)/data
+# A project-local derived root: pgtestkit creates install/ and per-cluster data
+# slots beneath it, sweeps dead slots, and isolates concurrent test processes.
+PG_EMBED_ROOT ?= $(CURDIR)/target/pg-embed
 FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 
 # The development build standard (concordat rule `rust-build-defaults`):
@@ -102,11 +89,12 @@ prepare-nested-builds: fetch-locked ## Pay for trybuild's nested builds before t
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --test trybuild $(WARM_FLAGS) $(BUILD_JOBS)
 
 test: prepare-pg-worker prepare-nested-builds ## Run tests with warnings treated as errors
-	mkdir -p "$(PG_EMBED_BASE)"
-	chmod 1777 "$(PG_EMBED_BASE)"
-	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(TEST_FLAGS) $(BUILD_JOBS)
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(TEST_FLAGS) $(BUILD_JOBS)
 
-prepare-feature-isolation: prepare-pg-worker prepare-embedded-postgres ## Build the fixture test targets before the matrix runs
+test-postgres: prepare-pg-worker ## Run PostgreSQL integration tests outside the coverage cfg
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --all-features --test postgres_recursive $(BUILD_JOBS)
+
+prepare-feature-isolation: prepare-pg-worker ## Build the fixture test targets before the matrix runs
 	# The fixtures are a separate workspace with their own lockfile, so fetch it
 	# before the nested offline Cargo commands. Building every fixture target
 	# here warms the matrix, mirroring `prepare-nested-builds` for trybuild.
@@ -114,36 +102,88 @@ prepare-feature-isolation: prepare-pg-worker prepare-embedded-postgres ## Build 
 	CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --workspace --no-run --locked --offline
 
 test-feature-isolation: prepare-feature-isolation ## Prove backend and async features stay independently selectable downstream
-	mkdir -p "$(PG_EMBED_BASE)"
-	chmod 1777 "$(PG_EMBED_BASE)"
-	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_RUNTIME_DIR="$(PG_RUNTIME_DIR)" PG_DATA_DIR="$(PG_DATA_DIR)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" PG_VERSION_REQ="$(PG_EMBED_VERSION_REQ)" TZ="UCT" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --include-ignored
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --include-ignored
 
-prepare-pg-worker: fetch-locked ## Build the locked pg_worker helper used by PostgreSQL tests
-	mkdir -p "$(dir $(PG_WORKER_PATH))"
-	set -e; \
-	manifest_path="$$( \
+prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
+	@set -eu; \
+	version="$$( \
 		$(CARGO) metadata --format-version 1 --locked | \
-		jq -r 'first(.packages[] | select(.name == "pg-embed-setup-unpriv") | .manifest_path)' \
-	)" && \
-	test -n "$$manifest_path" && \
-	RUSTFLAGS="$(if $(PG_WORKER_IS_RELEASE_PROFILE),$${RUSTFLAGS-},$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS))" $(CARGO) build --locked --manifest-path "$$manifest_path" --bin pg_worker --profile "$(PG_WORKER_PROFILE)" --target-dir "$(CURDIR)/target" $(BUILD_JOBS) && \
-	install -m 0755 "$(CURDIR)/target/$(PG_WORKER_BUILD_DIR)/pg_worker" "$(PG_WORKER_PATH)"
+		jq -r 'first(.packages[] | select(.name == "pgtestkit") | .version)' \
+	)"; \
+	test -n "$$version"; \
+	fixture_lock="$(dir $(FEATURE_ISOLATION_MANIFEST))Cargo.lock"; \
+	fixture_versions="$$(sed -n '/^name = "pgtestkit"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' "$$fixture_lock")"; \
+	if [ -z "$$fixture_versions" ]; then \
+		printf 'pgtestkit version not found in fixture lockfile %s\n' "$$fixture_lock" >&2; \
+		exit 1; \
+	fi; \
+	fixture_version_list="$$(printf '%s' "$$fixture_versions" | tr '\n' ' ')"; \
+	fixture_version_list="$${fixture_version_list% }"; \
+	if [ "$$fixture_version_list" != "$$version" ]; then \
+		printf 'pgtestkit version mismatch: root %s, fixture lockfile %s (%s)\n' "$$version" "$$fixture_version_list" "$$fixture_lock" >&2; \
+		exit 1; \
+	fi; \
+	mkdir -p "$(CURDIR)/target"; \
+	lock="$(CURDIR)/target/.pgtestkit-$$version.lock"; \
+	exec 9>"$$lock"; \
+	if ! flock -w 900 9; then \
+		printf 'timed out waiting for pgtestkit release lock %s\n' "$$lock" >&2; \
+		exit 1; \
+	fi; \
+	release_dir="$(CURDIR)/target/pgtestkit-$$version"; \
+	testkit="$$release_dir/pgtestkit"; \
+	worker="$$release_dir/pg_worker"; \
+	stamp="$$release_dir/.install-stamp"; \
+	tmp=""; \
+	trap 'if [ -n "$$tmp" ]; then rm -f "$$tmp"; fi' EXIT; \
+	trap 'exit 129' HUP; \
+	trap 'exit 130' INT; \
+	trap 'exit 143' TERM; \
+	needs_install=0; \
+	if [ ! -x "$$testkit" ] || [ ! -x "$$worker" ]; then \
+		needs_install=1; \
+	fi; \
+	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)"; \
+	if [ "$$installed" != "pgtestkit $$version" ]; then \
+		needs_install=1; \
+	fi; \
+	digest=""; \
+	if [ -x "$$worker" ]; then \
+		digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
+	fi; \
+	if [ -z "$$digest" ] || [ ! -f "$$stamp" ] || \
+		[ "$$(cat "$$stamp")" != "pgtestkit $$version $$digest" ]; then \
+		needs_install=1; \
+	fi; \
+	if [ "$$needs_install" = 1 ]; then \
+		rm -rf "$$release_dir"; \
+		$(CARGO) binstall --no-confirm --install-path "$$release_dir" --strategies crate-meta-data "pgtestkit@=$$version"; \
+	fi; \
+	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)"; \
+	if [ "$$installed" != "pgtestkit $$version" ]; then \
+		printf 'pgtestkit version mismatch: expected pgtestkit %s, found %s\n' "$$version" "$$installed" >&2; \
+		exit 1; \
+	fi; \
+	if [ ! -x "$$worker" ]; then \
+		printf 'pg_worker was not installed in the pgtestkit archive at %s\n' "$$worker" >&2; \
+		exit 1; \
+	fi; \
+	digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
+	tmp="$$release_dir/.install-stamp.tmp.$$$$"; \
+	printf 'pgtestkit %s %s\n' "$$version" "$$digest" > "$$tmp"; \
+	mv -f "$$tmp" "$$stamp"; \
+	tmp=""; \
+	output="$(PG_WORKER_PATH)"; \
+	mkdir -p "$$(dirname "$$output")"; \
+	if [ ! -x "$$output" ] || ! cmp -s "$$worker" "$$output"; then \
+		tmp="$$(mktemp "$$(dirname "$$output")/.pg_worker.XXXXXX")"; \
+		install -m 0755 "$$worker" "$$tmp"; \
+		mv -f "$$tmp" "$$output"; \
+		tmp=""; \
+	fi
 
-# The embedded PostgreSQL archive stores `UTC` and `Etc/UTC` as hard links to
-# `UCT`, and the extractor behind `postgresql_embedded` skips hard-link
-# members. Diesel's `PgConnection::establish` runs `SET TIME ZONE 'UTC'`, so a
-# runtime without that zone rejects every fixture connection. Install the
-# pinned runtime once with the setup-only helper, using a scratch data
-# directory so the fixtures keep their own cluster state and passwords, then
-# restore the dropped aliases before any fixture starts a server.
-prepare-embedded-postgres: prepare-pg-worker ## Install the pinned PostgreSQL runtime and restore its dropped timezone aliases
-	mkdir -p "$(PG_EMBED_BASE)"
-	chmod 1777 "$(PG_EMBED_BASE)"
-	bash scripts/prepare_embedded_postgres.sh --base "$(PG_EMBED_BASE)" --runtime-dir "$(PG_RUNTIME_DIR)" --setup-path "$(PG_EMBED_SETUP_PATH)" --worker-path "$(PG_WORKER_PATH)" --aliases-script "$(PG_TIMEZONE_ALIASES)" --target-dir "$(CURDIR)/target" --profile "$(PG_WORKER_PROFILE)" --build-dir "$(PG_WORKER_BUILD_DIR)" --version-req "$(PG_EMBED_VERSION_REQ)" --cargo "$(CARGO)" --jobs "$(BUILD_JOBS)" --rustflags "$(if $(PG_WORKER_IS_RELEASE_PROFILE),$${RUSTFLAGS-},$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS))"
-
-test-prepare-pg-worker: ## Test pg_worker profile mapping and fail-fast setup
+test-prepare-pg-worker: ## Test pg_worker release installation and version checks
 	bash tests/prepare_pg_worker_makefile.sh
-	bash tests/prepare_embedded_postgres_script.sh
 
 test-workflow-contracts: ## Validate the mutation-testing and CodeScene coverage workflow contracts
 	$(CV005_CONTRACTS) check --repository .

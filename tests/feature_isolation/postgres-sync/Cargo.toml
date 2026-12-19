@@ -17,4 +17,4 @@ diesel-cte-ext = { path = "../../..", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-pg-embed-setup-unpriv = { version = "0.6.3", features = ["diesel-support"] }
+pgtestkit = { version = "0.9.0", features = ["diesel-support"] }

@@ -36,7 +36,7 @@ mod tests {
 
     use super::*;
     use diesel_async::AsyncConnection;
-    use pg_embedded_setup_unpriv::test_support::shared_cluster_handle;
+    use pgtestkit::fixtures::shared_cluster_handle;
     use std::error::Error;
     use tokio::runtime::Builder;
 
