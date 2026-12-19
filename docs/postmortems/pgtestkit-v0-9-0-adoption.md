@@ -198,18 +198,22 @@ replacement) are also retained in the raw records.
 | Disk: binary cache / derived root              | 44 MB / 44 MB                       | 44 MB / 44 MB                       | 131 MB / 129 MB                             |
 
 _Table 2: PostgreSQL test workload timings and resources before and after
-adoption._ Cold timings include network download, extraction and `initdb`. The
-PostgreSQL 18.6.1 and 19.0.0 archives are substantially larger (129-131 MB
-extracted) than the 18.6.0 archive (44 MB): the 18.6.0 build reported
-`--with-system-tzdata=/usr/share/zoneinfo` and did not ship the zone database,
-while 18.6.1 and 19.0.0 ship it, extracted through hard links by
-`postgresql_archive` 0.22.0. The larger disk footprint and longer cold 19.0.0
-run are therefore an upstream archive-content change, not `pgtestkit` library
-overhead. The baseline and adopted PostgreSQL 18.6.0 warm medians are close
-(2.467 s versus 2.375 s), and the adopted median includes two extra tests. The
-default PostgreSQL 19.0.0 warm median (3.986 s) is higher, consistent with the
-larger archive; the unchanged-within-noise conclusion applies only to the
-same-version comparison.
+adoption._ Cold timings include network download, extraction and `initdb`; each
+cold figure is from one run and includes shared-host load, so it does not
+isolate a cause. The PostgreSQL 18.6.1 and 19.0.0 archives are substantially
+larger (129-131 MB extracted) than the 18.6.0 archive (44 MB): the 18.6.0 build
+reported `--with-system-tzdata=/usr/share/zoneinfo` and did not ship the zone
+database, while 18.6.1 and 19.0.0 ship it, extracted through hard links by
+`postgresql_archive` 0.22.0. The larger disk footprint is an upstream
+archive-content change, not `pgtestkit` library overhead. Archive size and
+download time are likely contributors to the longer cold 19.0.0 run, not its
+sole cause; the 18.6.1 and 19.0.0 cold full-suite runs differ by about three
+seconds (5.543 s versus 8.541 s) despite both archives being large. The
+baseline and adopted PostgreSQL 18.6.0 warm medians are close (2.467 s versus
+2.375 s), and the adopted median includes two extra tests. The default
+PostgreSQL 19.0.0 warm median (3.986 s) is higher, consistent with the larger
+archive; the unchanged-within-noise conclusion applies only to the same-version
+comparison.
 
 `make test-postgres` (which runs `prepare-pg-worker`, then
 `cargo test --all-features --test postgres_recursive`) took 22.206 s with a
@@ -250,10 +254,11 @@ coverage and workflow contracts passed.
   processes sharing one derived root work; dead-slot cleanup leaves only the
   most recent `.lock`/`.pgpass` pair.
 - **Not attributable to the library:** The difference between 18.6.0 and
-  19.0.0 cold times and disk footprint tracks the published archive size. The
-  baseline's 18.995 s cold single-test result is an outlier relative to its own
-  8.102 s cold full-suite run; network and shared-host load varied during these
-  one-off cold runs.
+  19.0.0 cold times and disk footprint is consistent with the published archive
+  size; archive size and download time are likely contributors, not the sole
+  cause. The baseline's 18.995 s cold single-test result is an outlier relative
+  to its own 8.102 s cold full-suite run; network and shared-host load varied
+  during these one-off cold runs.
 - **Not measured:** Release-profile builds, macOS/Windows, root-to-`nobody`
   execution on this host (local `sudo` requires a password; a rootless Podman
   `ubuntu:26.04` run as root with `pg_worker` ran `initdb` and the server as
@@ -368,7 +373,7 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
 - Repository-owned Markdown documentation outside the vendored guides (this
   postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
-  `CHANGELOG.md` and `README.md`) added 1606 lines and removed 818 (the large
+  `CHANGELOG.md` and `README.md`) added 1611 lines and removed 818 (the large
   removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
   lines; the two feature-isolation migration guides and PR #249's completed
   ExecPlan are excluded from this PR's diff because they arrived on `main`).
