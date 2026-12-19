@@ -321,12 +321,15 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
   The `pgtestkit --version` check is an indirect but functioning alignment
   proxy; `pg_worker` itself offers no version flag.
 - **Fit with test frameworks.** The existing `rstest` parameterized cases and
-  `proptest` test ran unchanged, and the sync and async Diesel tests both
-  passed against the shared cluster. The repository does not use `rstest-bdd` or
-  `cargo nextest`; the source documentation covers nextest's process-per-test
-  slots, but that workload was not exercised here. The blocking database
-  helpers must be called outside a Tokio runtime; this test file already
-  serializes async work through `Runtime::block_on`, so upstream
+  `proptest` test ran unchanged during the evaluation runs described here, and
+  the sync and async Diesel tests both passed against the shared cluster. A
+  later review replaced the fixed-list timezone `proptest` with a deterministic
+  `rstest` table; the recursive-search property test remains. The repository
+  does not use `rstest-bdd` or `cargo nextest`; the source documentation covers
+  nextest's process-per-test slots, but that workload was not exercised here.
+  The blocking database helpers must be called outside a Tokio runtime; this
+  test file already serializes async work through `Runtime::block_on`, so
+  upstream
   [issue #515](https://github.com/leynos/pg-embed-setup-unpriv/issues/515) was
   not a blocker.
 - **Boilerplate and surprises.** The migration guide's "before/after" examples
@@ -341,19 +344,19 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
 (`origin/main`), excluding the generated vendored guides and lockfiles:
 
 - Tracked code, test and build changes (excluding Markdown and both
-  lockfiles) added 1464 lines and removed 1114 lines across 23 files.
-  Representative changes: `Makefile` +38 net (89 added, 51 removed);
+  lockfiles) added 1476 lines and removed 1114 lines across 23 files.
+  Representative changes: `Makefile` +40 net (91 added, 51 removed);
   `tests/prepare_pg_worker_makefile.sh` with its sourced support and case files
-  +411 net (689 added, 278 removed; split into a 38-line entry script, a
-  295-line fixture/support script and a 359-line case script to respect the
+  +440 net (718 added, 278 removed; split into a 39-line entry script, a
+  297-line fixture/support script and a 385-line case script to respect the
   400-line code-file limit); the new `postgres_lane_test.py` +143 lines;
-  `tests/postgres_recursive.rs` with its two support modules added 417 lines
-  and removed 249 (net +168; split into 262-, 254- and 148-line modules, with
-  two fixed timezone anchors and one bounded `proptest` over eight non-UTC
-  defaults); `feature_isolation_job_test.py` +33 net (35 added, 2 removed);
-  `ci.yml` +42 net (59 added, 17 removed, covering both the `postgres-tests`
-  job and the migrated `feature-isolation` job); `feature_isolation` fixture
-  manifests and sources 4 added / 4 removed.
+  `tests/postgres_recursive.rs` with its two support modules added 398 lines
+  and removed 249 (net +149; split into 262-, 254- and 129-line modules, with
+  two fixed timezone anchors and eight `rstest` cases over non-UTC defaults);
+  `feature_isolation_job_test.py` +33 net (35 added, 2 removed); `ci.yml` +42
+  net (59 added, 17 removed, covering both the `postgres-tests` job and the
+  migrated `feature-isolation` job); `feature_isolation` fixture manifests and
+  sources 4 added / 4 removed.
 - Retired with the merge: the old harness workarounds carried by PR #249,
   namely `scripts/prepare_embedded_postgres.sh`,
   `scripts/restore_postgres_timezone_aliases.py`,
@@ -365,7 +368,7 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
 - Repository-owned Markdown documentation outside the vendored guides (this
   postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
-  `CHANGELOG.md` and `README.md`) added 1550 lines and removed 818 (the large
+  `CHANGELOG.md` and `README.md`) added 1589 lines and removed 818 (the large
   removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
   lines; the two feature-isolation migration guides and PR #249's completed
   ExecPlan are excluded from this PR's diff because they arrived on `main`).
@@ -382,10 +385,10 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
 - Review-driven additions: a contributor-facing `CHANGELOG.md` entry for the
   adoption and workflow changes (distinguishing the mutation workflow's removed
   `PG_PASSWORD` pin from continued `pgtestkit` support for that variable), a
-  bounded `proptest` over eight representative non-UTC IANA defaults covering
-  both sync and async Diesel connections, and a split of the recursive search
-  and timezone tests into support modules so every touched code file is below
-  400 lines.
+  deterministic `rstest` table over eight representative non-UTC IANA defaults
+  covering both sync and async Diesel connections (replacing an earlier bounded
+  `proptest` after review), and a split of the recursive search and timezone
+  tests into support modules so every touched code file is below 400 lines.
 - Retired mechanisms: the source `pg_worker` build, `PG_WORKER_PROFILE` and
   its debug/release profile mapping, the unique run base and sticky directory,
   the explicit `PG_RUNTIME_DIR`/`PG_DATA_DIR` pair, the `PG_PASSWORD`

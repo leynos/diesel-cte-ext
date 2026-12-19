@@ -112,13 +112,15 @@ prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgt
 	)"; \
 	test -n "$$version"; \
 	fixture_lock="$(dir $(FEATURE_ISOLATION_MANIFEST))Cargo.lock"; \
-	fixture_version="$$(sed -n '/^name = "pgtestkit"$$/{n;s/^version = "\(.*\)"$$/\1/p;q;}' "$$fixture_lock")"; \
-	if [ -z "$$fixture_version" ]; then \
+	fixture_versions="$$(sed -n '/^name = "pgtestkit"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' "$$fixture_lock")"; \
+	if [ -z "$$fixture_versions" ]; then \
 		printf 'pgtestkit version not found in fixture lockfile %s\n' "$$fixture_lock" >&2; \
 		exit 1; \
 	fi; \
-	if [ "$$fixture_version" != "$$version" ]; then \
-		printf 'pgtestkit version mismatch: root %s, fixture lockfile %s (%s)\n' "$$version" "$$fixture_version" "$$fixture_lock" >&2; \
+	fixture_version_list="$$(printf '%s' "$$fixture_versions" | tr '\n' ' ')"; \
+	fixture_version_list="$${fixture_version_list% }"; \
+	if [ "$$fixture_version_list" != "$$version" ]; then \
+		printf 'pgtestkit version mismatch: root %s, fixture lockfile %s (%s)\n' "$$version" "$$fixture_version_list" "$$fixture_lock" >&2; \
 		exit 1; \
 	fi; \
 	mkdir -p "$(CURDIR)/target"; \

@@ -48,6 +48,32 @@ assert_fixture_lockfile_mismatch_stops_before_fixture_run() {
   test ! -e "$output_path"
 }
 
+assert_fixture_lockfile_multiple_versions_stop_before_fixture_run() {
+  local output_path="$scratch/output/fixture-lock-multiple/pg_worker"
+  reset_release_cache
+  write_fixture_lock_versions 0.9.0 0.8.0
+
+  : > "$log_file"
+  if run_make PG_WORKER_PATH="$output_path" prepare-feature-isolation \
+    >/dev/null 2>"$stderr_file"; then
+    write_fixture_lock_version 0.9.0
+    printf 'expected multiple fixture pgtestkit versions to be rejected\n' >&2
+    exit 1
+  fi
+  write_fixture_lock_version 0.9.0
+
+  if ! grep -F -- \
+    'pgtestkit version mismatch: root 0.9.0, fixture lockfile 0.9.0 0.8.0' \
+    "$stderr_file" >/dev/null; then
+    printf 'expected multiple-version fixture lockfile diagnostic, got:\n' >&2
+    cat "$stderr_file" >&2
+    exit 1
+  fi
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_excludes 'cargo binstall'
+  test ! -e "$output_path"
+}
+
 assert_existing_matching_install_is_reused() {
   local output_path="$scratch/output/reuse/pg_worker"
   reset_release_cache

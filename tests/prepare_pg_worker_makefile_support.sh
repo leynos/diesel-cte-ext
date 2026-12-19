@@ -14,16 +14,18 @@ workspace="$scratch/workspace"
 log_file="$scratch/calls.log"
 stderr_file="$scratch/stderr.log"
 
-write_fixture_lock_version() {
-  local version="$1"
+write_fixture_lock_versions() {
   mkdir -p "$workspace/tests/feature_isolation"
-  cat > "$workspace/tests/feature_isolation/Cargo.lock" << EOF
-version = 4
+  {
+    printf 'version = 4\n'
+    for version in "$@"; do
+      printf '\n[[package]]\nname = "pgtestkit"\nversion = "%s"\n' "$version"
+    done
+  } > "$workspace/tests/feature_isolation/Cargo.lock"
+}
 
-[[package]]
-name = "pgtestkit"
-version = "$version"
-EOF
+write_fixture_lock_version() {
+  write_fixture_lock_versions "$1"
 }
 
 mkdir -p "$fake_bin" "$workspace"

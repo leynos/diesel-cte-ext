@@ -347,9 +347,9 @@ Use `make test` for the normal workflow. The PostgreSQL test recipes run
 `pgtestkit` version in `target/pgtestkit-<version>` under an exclusive lock,
 verifies that version and the archive worker digest, and atomically copies
 `pg_worker` to `PG_WORKER_PATH` (by default `target/pg_worker`). It also
-rejects a `pgtestkit` version mismatch between the root `Cargo.lock` and the
-feature-isolation fixture lockfile before installing or publishing a worker.
-The recipes then export `PG_EMBEDDED_WORKER` and
+rejects a missing, multiple or mismatching `pgtestkit` version between the root
+`Cargo.lock` and the feature-isolation fixture lockfile before installing or
+publishing a worker. The recipes then export `PG_EMBEDDED_WORKER` and
 `PG_EMBED_ROOT=target/pg-embed`. Under that project-local derived root,
 `pgtestkit` creates a shared install tree and a per-cluster data slot with its
 own lock and password file, sweeps slots whose owner has exited, and isolates
@@ -363,11 +363,11 @@ Every `pgtestkit` cluster lifecycle, including unprivileged runs, launches
 `pg_worker`. When bypassing `make test`, run `make prepare-pg-worker` first and
 either put `target` on `PATH` or set
 `PG_EMBEDDED_WORKER="$PWD/target/pg_worker"`. `make prepare-pg-worker` requires
-`cargo-binstall` and network access on a first run; later runs reuse the
-verified versioned cache in `target/` and replace a missing, non-executable or
-differing destination worker. Concurrent preparations serialize on the release
-lock file in `target/`, and a termination signal during installation stops the
-recipe before verification or publication.
+`cargo-binstall`, `flock` and network access on a first run; later runs reuse
+the verified versioned cache in `target/` and replace a missing, non-executable
+or differing destination worker. Concurrent preparations serialize on the
+release lock file in `target/`, and a termination signal during installation
+stops the recipe before verification or publication.
 
 The vendored upstream `pgtestkit` users' guide records Ubuntu 26.04 as
 unsupported based on the PostgreSQL 17.11.0 archive. In a rootless Podman

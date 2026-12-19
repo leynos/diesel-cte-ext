@@ -2,7 +2,7 @@
 //!
 //! Verifies that Diesel's connection setup leaves sessions in UTC even when
 //! the database default is a non-UTC IANA zone. Fixed-zone regression anchors
-//! stay alongside a bounded property over representative zone names.
+//! stay alongside a deterministic table over representative zone names.
 
 use diesel::RunQueryDsl as DieselRunQueryDsl;
 use diesel::{dsl::sql, sql_types::Text};
@@ -10,25 +10,9 @@ use diesel::{dsl::sql, sql_types::Text};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl as AsyncRunQueryDsl};
 use pgtestkit::ClusterHandle;
 use pgtestkit::fixtures::shared_cluster_handle;
-use proptest::{
-    prelude::*,
-    sample::select,
-    test_runner::{Config, TestCaseError},
-};
+use rstest::rstest;
 
 use super::{TestResult, templated_database};
-
-/// Representative non-UTC IANA defaults sampled by the property test.
-const NON_UTC_IANA_DEFAULTS: &[&str] = &[
-    "America/New_York",
-    "Europe/London",
-    "Europe/Berlin",
-    "Asia/Tokyo",
-    "Asia/Kolkata",
-    "Pacific/Auckland",
-    "Africa/Johannesburg",
-    "America/Los_Angeles",
-];
 
 /// Points a database's default session time zone at `timezone`.
 ///
@@ -117,32 +101,29 @@ fn verify_async_connection_uses_utc(timezone: &str) -> TestResult<()> {
     Ok(())
 }
 
-#[test]
+#[rstest]
 fn diesel_connection_uses_utc_timezone() -> TestResult<()> {
     verify_sync_connection_uses_utc("America/New_York")
 }
 
 #[cfg(feature = "async")]
-#[test]
+#[rstest]
 fn async_diesel_connection_uses_utc_timezone() -> TestResult<()> {
     verify_async_connection_uses_utc("America/New_York")
 }
 
-proptest! {
-    #![proptest_config(Config {
-        cases: 16,
-        failure_persistence: None,
-        ..Config::default()
-    })]
-
-    #[test]
-    fn diesel_connections_use_utc_for_generated_non_utc_defaults(
-        timezone in select(NON_UTC_IANA_DEFAULTS)
-    ) {
-        verify_sync_connection_uses_utc(timezone)
-            .map_err(|err| TestCaseError::fail(err.to_string()))?;
-        #[cfg(feature = "async")]
-        verify_async_connection_uses_utc(timezone)
-            .map_err(|err| TestCaseError::fail(err.to_string()))?;
-    }
+#[rstest]
+#[case::new_york("America/New_York")]
+#[case::london("Europe/London")]
+#[case::berlin("Europe/Berlin")]
+#[case::tokyo("Asia/Tokyo")]
+#[case::kolkata("Asia/Kolkata")]
+#[case::auckland("Pacific/Auckland")]
+#[case::johannesburg("Africa/Johannesburg")]
+#[case::los_angeles("America/Los_Angeles")]
+fn diesel_connections_use_utc_for_non_utc_defaults(#[case] timezone: &str) -> TestResult<()> {
+    verify_sync_connection_uses_utc(timezone)?;
+    #[cfg(feature = "async")]
+    verify_async_connection_uses_utc(timezone)?;
+    Ok(())
 }

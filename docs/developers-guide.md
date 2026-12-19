@@ -425,28 +425,29 @@ adoption in
 [ADR 0005](adrs/adr-0005-adopt-pgtestkit-for-embedded-postgresql-tests.md).
 
 Use `make test` for the supported local test workflow. `prepare-pg-worker`
-reads the locked `pgtestkit` version from `cargo metadata --locked`, installs
-the matching release archive into a versioned `target/pgtestkit-<version>`
-cache directory with `cargo binstall`, verifies it through the sibling
-`pgtestkit --version` binary (`pg_worker` itself exposes no version flag), and
-copies the archive's `pg_worker` to `PG_WORKER_PATH` when the destination is
-absent or differs. `make test` exports `PG_EMBEDDED_WORKER` and
-`PG_EMBED_ROOT=target/pg-embed`, then runs
-`cargo test --all-targets --all-features`. Under that derived root `pgtestkit`
-creates the shared install tree and per-cluster data slots, sweeping dead slots
-and isolating concurrent test processes. `make test-postgres` runs only
-`tests/postgres_recursive.rs` through the same setup; the CI `postgres-tests`
-job uses it so the PostgreSQL tests execute on pull requests outside
-`cfg(coverage)`. That job pins `ubuntu-24.04`, the host image the pgtestkit
-users' guide verifies, and installs its documented runtime packages. The
-guide's Ubuntu 26.04 gap was measured with the PostgreSQL 17.11.0 archive,
-which lacks a bundled `libxml2.so.2`; the current default 19.0.0 archive (and
-18.6.1) bundles that library and passes the preflight on Ubuntu 26.04, as
-verified in a container check. The lane stays on the verified image until
-upstream updates its host-image guidance. Its test step receives the repository
-token as `GITHUB_TOKEN` because `postgresql_archive` lists theseus-rs releases
-through `api.github.com`, where unauthenticated shared runner IPs hit rate
-limits (HTTP 403).
+requires `cargo-binstall` for a cold archive install and `flock` for the
+release lock, alongside Cargo and `jq`, on `PATH`. It reads the locked
+`pgtestkit` version from `cargo metadata --locked`, installs the matching
+release archive into a versioned `target/pgtestkit-<version>` cache directory
+with `cargo binstall`, verifies it through the sibling `pgtestkit --version`
+binary (`pg_worker` itself exposes no version flag), and copies the archive's
+`pg_worker` to `PG_WORKER_PATH` when the destination is absent or differs.
+`make test` exports `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`,
+then runs `cargo test --all-targets --all-features`. Under that derived root
+`pgtestkit` creates the shared install tree and per-cluster data slots,
+sweeping dead slots and isolating concurrent test processes.
+`make test-postgres` runs only `tests/postgres_recursive.rs` through the same
+setup; the CI `postgres-tests` job uses it so the PostgreSQL tests execute on
+pull requests outside `cfg(coverage)`. That job pins `ubuntu-24.04`, the host
+image the pgtestkit users' guide verifies, and installs its documented runtime
+packages. The guide's Ubuntu 26.04 gap was measured with the PostgreSQL 17.11.0
+archive, which lacks a bundled `libxml2.so.2`; the current default 19.0.0
+archive (and 18.6.1) bundles that library and passes the preflight on Ubuntu
+26.04, as verified in a container check. The lane stays on the verified image
+until upstream updates its host-image guidance. Its test step receives the
+repository token as `GITHUB_TOKEN` because `postgresql_archive` lists
+theseus-rs releases through `api.github.com`, where unauthenticated shared
+runner IPs hit rate limits (HTTP 403).
 
 Before that run, `make test` pays for the trybuild tests' nested builds outside
 the timed run: it builds the test binaries with `cargo test --no-run`, then
@@ -458,10 +459,10 @@ tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
 The `prepare-pg-worker` recipe validates that `cargo metadata --locked`
-returned a `pgtestkit` version, checks that the separate
-`tests/feature_isolation/Cargo.lock` resolves the same version, takes an
-exclusive `flock` on `target/.pgtestkit-<version>.lock` so concurrent
-preparations serialize, then reuses
+returned a `pgtestkit` version, checks that every `pgtestkit` entry in the
+separate `tests/feature_isolation/Cargo.lock` resolves that same single
+version, takes an exclusive `flock` on `target/.pgtestkit-<version>.lock` so
+concurrent preparations serialize, then reuses
 `target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
 `pgtestkit --version` reports that exact version and the worker digest matches
 the install stamp written after a verified archive install. Otherwise it

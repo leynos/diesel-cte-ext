@@ -295,6 +295,18 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   fixture lockfile to 0.8.0 and confirms `prepare-feature-isolation` stops
   before any `cargo binstall` or fixture run, and the worker contract suite plus
   `make prepare-pg-worker` passed.
+- [x] (2026-12-19) Addressed the merged-head reassessment finding that
+  `prepare-pg-worker` read only the first `pgtestkit` entry in the fixture
+  lockfile: the recipe now collects every `pgtestkit` version from
+  `tests/feature_isolation/Cargo.lock` and rejects missing, multiple or
+  mismatching versions before locking, installing or publishing. A contract
+  case with both 0.9.0 and 0.8.0 confirms `prepare-feature-isolation` stops
+  before any `cargo binstall` or fixture run. ADR 0005 now links ADR 0001 and
+  records the retired arrangements, and the developer and users' guides list
+  `flock` and `cargo-binstall` prerequisites. The local CodeRabbit CLI review
+  also flagged the fixed-list timezone `proptest` as random sampling; it is
+  replaced by a deterministic `rstest` table over all eight defaults, the fixed
+  anchors use `#[rstest]`, and the PostgreSQL test count rises to nineteen.
 
 ## Surprises & discoveries
 
@@ -469,10 +481,10 @@ At that baseline, documentation mentions of the harness lived in `README.md`,
   `cargo tree -e dev --locked` shows one `pgtestkit` 0.9.0 and one
   `ortho_config` version.
 - `make test` and the pull-request PostgreSQL lane pass and print a non-zero
-  PostgreSQL test count (twelve test invocations expected with
+  PostgreSQL test count (nineteen test invocations expected with
   `--all-features`: the nine existing invocations, including the two `rstest`
-  search-order cases and the property test, plus two fixed UTC timezone tests
-  and one bounded property test over representative non-UTC database defaults).
+  search-order cases and the property test, plus two fixed UTC timezone anchors
+  and eight `rstest` cases over representative non-UTC database defaults).
 - Repeated `cargo test --all-features --test postgres_recursive` runs pass,
   including from a fresh binary cache and with an extraction check for
   `share/timezone/UTC` and `share/timezone/Etc/UTC`.
