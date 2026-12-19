@@ -534,7 +534,8 @@ an archive install (3.8 s cold, 0.5 s reuse); the PostgreSQL 18.6.0 warm suite
 medians were close (2.467 s baseline versus 2.375 s adopted), while the default
 19.0.0 archive was slower (3.986 s) with a larger disk footprint; cold-cache
 disk and time grew with the newer PostgreSQL archives (18.6.1/19.0.0 ship
-timezone data) rather than the library. Retained limitations:
+timezone data), which are likely contributors rather than the sole cause, and
+the single cold runs do not isolate library overhead. Retained limitations:
 `smallvec 2.0.0-beta.4` pin (upstream issue #523), sibling binary version proxy
 (upstream issue #522), composite upgrade guide gap (upstream issue #524),
 mutation runner selector requested from shared-actions (issue #774; the default

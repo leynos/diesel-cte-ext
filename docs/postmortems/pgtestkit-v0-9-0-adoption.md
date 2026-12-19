@@ -253,7 +253,7 @@ coverage and workflow contracts passed.
   close to baseline (the default 19.0.0 archive is slower); concurrent
   processes sharing one derived root work; dead-slot cleanup leaves only the
   most recent `.lock`/`.pgpass` pair.
-- **Not attributable to the library:** The difference between 18.6.0 and
+- **Not established as library overhead:** The difference between 18.6.0 and
   19.0.0 cold times and disk footprint is consistent with the published archive
   size; archive size and download time are likely contributors, not the sole
   cause. The baseline's 18.995 s cold single-test result is an outlier relative
@@ -339,8 +339,11 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
   not a blocker.
 - **Boilerplate and surprises.** The migration guide's "before/after" examples
   were useful; the main surprise was the resolver 2 `smallvec` pre-release,
-  which required an explicit pin, and the loss of the old `test_support`
-  convenience import path in favour of `fixtures`.
+  which required an explicit pin, and the guide's preference for the documented
+  `fixtures` module over the hidden `test_support` path. The older
+  `test_support::shared_cluster_handle` path remains available for
+  compatibility, so adoption followed the documented path rather than losing an
+  API.
 
 ## Engineering outcomes
 
