@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0004: Adopt pgtestkit for embedded PostgreSQL tests
+# Architectural decision record (ADR) 0005: Adopt pgtestkit for embedded PostgreSQL tests
 
 ## Status
 
@@ -62,7 +62,10 @@ digest stamp before atomically installing the archive's `pg_worker` to
 `PG_WORKER_PATH` (default `target/pg_worker`, or a custom filename when
 overridden). `make test` and `make test-postgres` export `PG_EMBEDDED_WORKER`
 and `PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests` pull-request job runs
-`make test-postgres` on `ubuntu-24.04`.
+`make test-postgres` on `ubuntu-24.04`. After merging the feature-isolation
+gate from `main`, the `postgres-sync` and `postgres-async` fixtures also use
+`pgtestkit` 0.9.0 and the same worker and derived root; the former setup-only
+helper and timezone-alias repair workaround were removed.
 
 The upstream users' and v0.9.0 migration guides are vendored from tag `v0.9.0`
 at commit `30f421f5ffa9647fd730bff33cf708223d4b7815`, with provenance in

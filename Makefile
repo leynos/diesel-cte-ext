@@ -1,5 +1,6 @@
-.PHONY: help all clean test test-postgres build release lint typecheck fmt check-fmt markdownlint \
-	nixie fetch-locked prepare-pg-worker prepare-nested-builds spelling \
+.PHONY: help all clean test test-postgres test-feature-isolation prepare-feature-isolation \
+	build release lint typecheck fmt check-fmt markdownlint nixie \
+	fetch-locked prepare-pg-worker prepare-nested-builds spelling \
 	test-prepare-pg-worker test-workflow-contracts interrogate
 
 
@@ -58,6 +59,7 @@ PG_WORKER_PATH ?= $(CURDIR)/target/pg_worker
 # A project-local derived root: pgtestkit creates install/ and per-cluster data
 # slots beneath it, sweeps dead slots, and isolates concurrent test processes.
 PG_EMBED_ROOT ?= $(CURDIR)/target/pg-embed
+FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 
 # The development build standard (concordat rule `rust-build-defaults`):
 # the mold linker on Linux. The pin is stable, so the nightly-only parallel
@@ -71,7 +73,7 @@ STANDARD_RUSTFLAGS := $(if $(filter Linux,$(BUILD_HOST_OS)),-Clink-arg=-fuse-ld=
 build: target/debug/$(TARGET) ## Build debug binary
 release: target/release/$(TARGET) ## Build release binary
 
-all: check-fmt lint test test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
+all: check-fmt lint test test-feature-isolation test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
 
 clean: ## Remove build artifacts
 	$(CARGO) clean
@@ -91,6 +93,16 @@ test: prepare-pg-worker prepare-nested-builds ## Run tests with warnings treated
 
 test-postgres: prepare-pg-worker ## Run PostgreSQL integration tests outside the coverage cfg
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --all-features --test postgres_recursive $(BUILD_JOBS)
+
+prepare-feature-isolation: prepare-pg-worker ## Build the fixture test targets before the matrix runs
+	# The fixtures are a separate workspace with their own lockfile, so fetch it
+	# before the nested offline Cargo commands. Building every fixture target
+	# here warms the matrix, mirroring `prepare-nested-builds` for trybuild.
+	$(CARGO) fetch --locked --manifest-path "$(FEATURE_ISOLATION_MANIFEST)"
+	CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --workspace --no-run --locked --offline
+
+test-feature-isolation: prepare-feature-isolation ## Prove backend and async features stay independently selectable downstream
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --include-ignored
 
 prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
 	@set -eu; \
@@ -204,11 +216,13 @@ typecheck: ## Type-check every target with all features enabled
 
 fmt: ## Format Rust and Markdown sources
 	$(CARGO) fmt --all
+	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all
 	$(MDTABLEFIX) --in-place $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	$(MDLINT) --fix "**/*.md"
 
 check-fmt: ## Verify formatting
 	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all -- --check
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
 markdownlint: spelling ## Lint Markdown files and enforce repository spelling

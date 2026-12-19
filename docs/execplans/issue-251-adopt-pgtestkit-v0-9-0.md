@@ -158,7 +158,7 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `ubuntu:26.04`, while 17.11.0 fails; retained `ubuntu-24.04` on the
   `postgres-tests` lane as the upstream-verified image. The ADR 0001 amendment
   added at that point was later reverted to keep the historical record
-  unchanged; adoption details remain in ADR 0004.
+  unchanged; adoption details remain in ADR 0005.
 - [x] (2026-12-18) Observed GitHub Actions run `50209873509` on `93157b1`:
   `postgres-tests` passed 11 tests in 15.91 s on `ubuntu-24.04` and the MSRV
   job passed; `build-test` failed on postmortem spelling, fixed in `dd39283`.
@@ -227,7 +227,7 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   (`postgres-tests` 11 tests in 18.44 s, `msrv`, `build-test`) and run
   `50266145102` on `6efb5aa` (`postgres-tests` 11 tests in 20.87 s, `msrv`,
   `build-test`) passed.
-- [x] (2026-12-18) Addressed the formal review and Codex findings: ADR 0004's
+- [x] (2026-12-18) Addressed the formal review and Codex findings: ADR 0005's
   status carries its acceptance date and summary; the ExecPlan uses past tense
   for the previous dependency, refreshes the lockfile after the manifest change
   and limits warm-time comparison to the same PostgreSQL version; the
@@ -240,6 +240,17 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   the entry script. Local gates passed and GitHub Actions run `50274005545` on
   commit `2636da6` passed all jobs (`postgres-tests` 11 tests, `msrv`,
   `build-test`); the split repair was revalidated before its follow-up push.
+- [x] (2026-12-18) Merged `origin/main` (`1f094d6`, PR #249 feature-isolation
+  gate) into the adoption branch. Resolved `.github/workflows/ci.yml` and
+  `Makefile` conflicts so both the `postgres-tests` lane and the
+  `feature-isolation` job remain, migrated the `postgres-sync` and
+  `postgres-async` fixtures from `pg-embed-setup-unpriv` 0.6.3 to `pgtestkit`
+  0.9.0 with `pgtestkit::fixtures::shared_cluster_handle`, unified
+  `prepare-feature-isolation`/`test-feature-isolation` on
+  `PG_WORKER_PATH`/`PG_EMBED_ROOT`, removed the superseded
+  `prepare-embedded-postgres` helper and timezone-alias workaround (with their
+  tests), renumbered the adoption ADR to 0005, and updated the developer guide,
+  assessment, postmortem and changelog to cover the merged scope.
 - [x] (2026-12-18) Addressed the final assessment recommendations: added an
   `[Unreleased]` changelog entry for the harness adoption, `PG_EMBED_ROOT` and
   worker changes, and clarified that the mutation workflow stopped pinning
@@ -254,6 +265,27 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   count to twelve. GitHub Actions run `50276127102` on `69399c4` passed all jobs
   (`postgres-tests` 11 tests in 19.75 s, `msrv`, `build-test`); the follow-up
   head is revalidated before push.
+- [x] (2026-12-19) Revalidated the merged tree before push: `make lint`
+  (interrogate 100%, yamllint, actionlint, `cargo doc`, Clippy with
+  `-D warnings`, Whitaker) and `make typecheck` passed; `make test-postgres`
+  passed all 12 PostgreSQL tests in 34.86 s from a fresh PostgreSQL 19.0.0
+  cache; `make test` passed all targets (12 PostgreSQL tests in 4.62 s, 29 unit
+  tests, 91 build-standard contract tests, 1 search property test, 4
+  `sqlite_recursive` tests, 4 `sqlite_statement_cache` tests, 2 trybuild tests
+  and 3 example tests); `make test-feature-isolation` passed 16 harness tests
+  including the ignored matrix test that exercises the migrated `postgres-sync`
+  and `postgres-async` fixtures against `pgtestkit`;
+  `RUSTFLAGS="" cargo +1.86 check --lib --locked --all-features` passed; and
+  `make check-fmt` and `make markdownlint` passed. Logs:
+  `/tmp/lint-issue-251-adopt-pgtestkit-v0-9-0.out`,
+  `/tmp/typecheck-issue-251-adopt-pgtestkit-v0-9-0.out`,
+  `/tmp/test-postgres-issue-251-adopt-pgtestkit-v0-9-0.out`,
+  `/tmp/test-issue-251-adopt-pgtestkit-v0-9-0.out`,
+  `/tmp/test-feature-isolation-issue-251-adopt-pgtestkit-v0-9-0.out` and
+  `/tmp/msrv-issue-251-adopt-pgtestkit-v0-9-0.out`. Earlier
+  `test-feature-isolation` attempts were stopped by the harness background time
+  limit while waiting in the compile admission queue; the rerun against the
+  warmed fixture workspace passed.
 
 ## Surprises & discoveries
 
@@ -354,8 +386,9 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
 
 ## Context and orientation
 
-Before adoption, the repository was the Rust library crate `diesel-cte-ext`.
-The only harness consumer was `tests/postgres_recursive.rs`, gated by
+Before adoption, the repository was the Rust library crate `diesel-cte-ext`. At
+that baseline the only harness consumer was `tests/postgres_recursive.rs` (the
+feature-isolation fixtures arrived with PR #249 after adoption began), gated by
 `#![cfg(all(feature = "postgres", not(coverage)))]`, with eight calls to
 `shared_cluster_handle()`, template database creation and sync/async Diesel
 connections. `Makefile` built `pg_worker` from source by locating the locked

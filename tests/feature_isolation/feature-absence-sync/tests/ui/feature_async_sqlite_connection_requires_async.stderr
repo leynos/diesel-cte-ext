@@ -1,0 +1,5 @@
+error[E0599]: no method named `with_recursive` found for reference `&sync_connection_wrapper::implementation::SyncConnectionWrapper<SqliteConnection, sync_connection_wrapper::implementation::Tokio>` in the current scope
+  --> tests/ui/feature_async_sqlite_connection_requires_async.rs:11:23
+   |
+11 |     let _query = conn.with_recursive(
+   |                  -----^^^^^^^^^^^^^^ method not found in `&sync_connection_wrapper::implementation::SyncConnectionWrapper<SqliteConnection, sync_connection_wrapper::implementation::Tokio>`

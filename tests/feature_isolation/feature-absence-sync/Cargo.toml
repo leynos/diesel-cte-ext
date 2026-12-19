@@ -1,0 +1,24 @@
+[package]
+name = "feature-absence-sync"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# `diesel-cte-ext` selects both backends without `async`, while `diesel-async`
+# is declared directly so the async connection types compile here. The trait
+# implementations must still be absent because the crate's `async` feature is
+# off.
+[dependencies]
+diesel = { version = "2", features = ["postgres", "sqlite"] }
+diesel-async = { version = "0.9", default-features = false, features = [
+    "postgres",
+    "sqlite",
+    "tokio",
+] }
+diesel-cte-ext = { path = "../../..", default-features = false, features = [
+    "postgres",
+    "sqlite",
+] }
+
+[dev-dependencies]
+trybuild = "1"

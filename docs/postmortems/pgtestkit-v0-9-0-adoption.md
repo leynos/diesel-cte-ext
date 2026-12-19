@@ -22,10 +22,13 @@ and provenance record live in
   `1.99.1`. The dev-only harness dependency declares Rust 1.94.
 - The harness remains a dev-dependency only; `pgtestkit` does not appear in the
   normal or library dependency graph.
-- The repository's only PostgreSQL consumer is `tests/postgres_recursive.rs`,
-  which uses one shared cluster per test process and a template-cloned
-  `TemporaryDatabase` per test. The shared-cluster architecture from ADR 0001
-  was retained.
+- At adoption time the repository's PostgreSQL consumer was
+  `tests/postgres_recursive.rs`, which uses one shared cluster per test process
+  and a template-cloned `TemporaryDatabase` per test. The shared-cluster
+  architecture from ADR 0001 was retained. After merging `main`, the
+  feature-isolation fixtures `postgres-sync` and `postgres-async` are the
+  second consumer; they were migrated from `pg-embed-setup-unpriv` 0.6.3 to
+  `pgtestkit` 0.9.0 with the same shared-cluster helper and derived root.
 
 ## Documentation findings
 
@@ -276,6 +279,12 @@ use pgtestkit::fixtures::shared_cluster_handle;
 use pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase};
 ```
 
+The `postgres-sync` and `postgres-async` feature-isolation fixtures received
+the same import replacement and
+`pgtestkit = { version = "0.9.0", features = ["diesel-support"] }`
+dev-dependency; the setup-only helper and timezone-alias repair scripts added
+by PR #249 were then deleted rather than adapted.
+
 The Makefile configuration changed from a unique run base with explicit
 directories to one derived root:
 
@@ -327,28 +336,49 @@ PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" \
 
 ## Engineering outcomes
 
-Excluding generated vendored guides and the lockfile:
+The adoption branch merged `main` after PR #249 (feature-isolation gate)
+landed; the figures below measure the combined adoption diff against `1f094d6`
+(`origin/main`), excluding the generated vendored guides and lockfiles:
 
-- Tracked non-documentation changes added 1355 lines and removed 584 lines.
-  Representative harness and infrastructure changes: `Makefile` +46 net (75
-  added, 29 removed); `tests/prepare_pg_worker_makefile.sh` with its sourced
-  support and case files +371 net (649 added, 278 removed; split into a 37-line
-  entry script, 282-line fixture/support script and 333-line case script to
-  respect the 400-line code-file limit); the new `postgres_lane_test.py` +143
-  lines; `tests/postgres_recursive.rs` and its two support modules added 417
-  lines and removed 249 (net +168; the file is split into 262-, 254- and
-  148-line modules, and the suite gains two fixed timezone anchors and one
-  bounded `proptest` over eight non-UTC defaults); `ci.yml` +37 net;
-  `CHANGELOG.md` +12. Repository-owned documentation outside the vendored
-  guides (including this postmortem, the ExecPlan, ADR 0004 and the committed
-  benchmark records) added 1483 lines and removed 87 (487 and 225 added in the
-  ExecPlan and assessment; 464 added in this postmortem).
-- The lockfile grew from 457 to 470 packages (+13). It removed 5 package names
-  (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
+- Tracked code, test and build changes (excluding Markdown and both
+  lockfiles) added 1414 lines and removed 1114 lines across 23 files.
+  Representative changes: `Makefile` +28 net (79 added, 51 removed);
+  `tests/prepare_pg_worker_makefile.sh` with its sourced support and case files
+  +371 net (649 added, 278 removed; split into a 37-line entry script, a
+  282-line fixture/support script and a 333-line case script to respect the
+  400-line code-file limit); the new `postgres_lane_test.py` +143 lines;
+  `tests/postgres_recursive.rs` with its two support modules added 417 lines
+  and removed 249 (net +168; split into 262-, 254- and 148-line modules, with
+  two fixed timezone anchors and one bounded `proptest` over eight non-UTC
+  defaults); `feature_isolation_job_test.py` +33 net (35 added, 2 removed);
+  `ci.yml` +42 net (59 added, 17 removed, covering both the `postgres-tests`
+  job and the migrated `feature-isolation` job); `feature_isolation` fixture
+  manifests and sources 4 added / 4 removed.
+- Retired with the merge: the old harness workarounds carried by PR #249,
+  namely `scripts/prepare_embedded_postgres.sh`,
+  `scripts/restore_postgres_timezone_aliases.py`,
+  `tests/prepare_embedded_postgres_script.sh`,
+  `tests/workflow_contracts/restore_postgres_timezone_aliases_test.py`, and the
+  `prepare-embedded-postgres` Make target (491 lines removed across the four
+  scripts) plus the `pg-embed-setup-unpriv` 0.6.3 entries in the fixture
+  workspace lockfile. The feature-isolation fixtures now use `pgtestkit` 0.9.0
+  and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
+- Repository-owned Markdown documentation outside the vendored guides (this
+  postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
+  `CHANGELOG.md` and `README.md`) added 1532 lines and removed 819 (the large
+  removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
+  lines; the two feature-isolation migration guides and PR #249's completed
+  ExecPlan are excluded from this PR's diff because they arrived on `main`).
+  The two committed benchmark records add 56 lines.
+- Root `Cargo.lock` grew from 457 to 470 packages (+13). It removed 5 package
+  names (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
   localization crates and the `saphyr` YAML parser. The normal library
   dependency graph was unchanged; `pgtestkit` appears only under
-  dev-dependencies, and a single `ortho_config` version (0.12.0) remains.
+  dev-dependencies, and a single `ortho_config` version (0.12.0) remains. The
+  fixture workspace lockfile changed from 467 to 453 packages after replacing
+  `pg-embed-setup-unpriv` 0.6.3 with `pgtestkit` 0.9.0 and pinning
+  `smallvec 2.0.0-beta.4`.
 - Review-driven additions: a contributor-facing `CHANGELOG.md` entry for the
   adoption and workflow changes (distinguishing the mutation workflow's removed
   `PG_PASSWORD` pin from continued `pgtestkit` support for that variable), a
@@ -358,10 +388,11 @@ Excluding generated vendored guides and the lockfile:
   400 lines.
 - Retired mechanisms: the source `pg_worker` build, `PG_WORKER_PROFILE` and
   its debug/release profile mapping, the unique run base and sticky directory,
-  the explicit `PG_RUNTIME_DIR`/`PG_DATA_DIR` pair, and the `PG_PASSWORD`
-  mutation-workflow pin. Added mechanisms: `test-postgres` Make target,
-  `postgres-tests` pull-request CI job on `ubuntu-24.04`, and a workflow
-  contract test for that job.
+  the explicit `PG_RUNTIME_DIR`/`PG_DATA_DIR` pair, the `PG_PASSWORD`
+  mutation-workflow pin, and PR #249's setup-only helper and timezone-alias
+  repair. Added mechanisms: `test-postgres` Make target, `postgres-tests`
+  pull-request CI job on `ubuntu-24.04`, and workflow contract tests for both
+  PostgreSQL CI jobs.
 - Retained debt and limitations: the `smallvec 2.0.0-beta.4` pin must stay
   until upstream resolution changes; the worker alignment check relies on the
   sibling `pgtestkit` binary plus a worker digest stamp because `pg_worker`

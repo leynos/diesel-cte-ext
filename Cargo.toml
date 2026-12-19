@@ -11,12 +11,14 @@ homepage = "https://df12.studio/docs.html"
 repository = "https://github.com/leynos/diesel-cte-ext"
 keywords = ["diesel", "cte", "recusive", "with", "sql"]
 categories = ["database"]
+# The downstream fixture workspace is test-only and must not be packaged.
+exclude = ["tests/feature_isolation"]
 
 resolver = "2"
 
 [dependencies]
 diesel = { version = "2", default-features = false }
-diesel-async = { version = "0.9", default-features = false, optional = true, features = ["postgres", "sqlite", "tokio", "async-connection-wrapper"] }
+diesel-async = { version = "0.9", default-features = false, optional = true }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
@@ -88,9 +90,18 @@ missing_crate_level_docs            = "deny"
 
 [features]
 default = ["sqlite", "postgres"]
-sqlite = ["diesel/sqlite", "diesel-async/sqlite"]
-postgres = ["diesel/postgres", "diesel-async/postgres"]
-async = ["dep:diesel-async"]
+# A backend feature selects the Diesel backend for synchronous connections and,
+# only when `async` has already enabled the optional dependency, the matching
+# `diesel-async` backend. A strong `diesel-async/<backend>` reference here would
+# enable `diesel-async` for synchronous consumers and pull both backends, which
+# is the leak fixed by issue #204.
+sqlite = ["diesel/sqlite", "diesel-async?/sqlite"]
+postgres = ["diesel/postgres", "diesel-async?/postgres"]
+async = [
+    "dep:diesel-async",
+    "diesel-async/tokio",
+    "diesel-async/async-connection-wrapper",
+]
 
 [dev-dependencies]
 diesel = { version = "2", default-features = false, features = [

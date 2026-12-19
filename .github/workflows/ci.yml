@@ -76,6 +76,60 @@ jobs:
           # api.github.com; shared runner IPs hit unauthenticated rate limits.
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-postgres
+  # The downstream fixtures prove that selecting one backend does not pull in
+  # the other, and that `diesel-async` appears only when `async` is selected.
+  # They are a separate workspace with their own lockfile, so this job exists
+  # rather than folding them into `make test`.
+  feature-isolation:
+    # Use the same verified host image as the PostgreSQL integration lane.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          install-mold: 'true'
+          # The build-test job owns the cache key for this runner and
+          # lockfile; this job only reads it.
+          save-cache: 'false'
+      - name: Install PostgreSQL runtime and timezone packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tzdata libxml2 libgssapi-krb5-2
+      - name: Test feature isolation
+        env:
+          RUSTFLAGS: -D warnings
+          # pgtestkit reads host tzdata through TZDIR and resolves the default
+          # PostgreSQL release through api.github.com, which needs a token on
+          # shared runners. The Make target prepares the locked pg_worker first.
+          TZDIR: /usr/share/zoneinfo
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make test-feature-isolation
+      - name: Diagnose embedded PostgreSQL
+        if: failure()
+        run: |
+          set -u
+          echo '=== environment ==='
+          env | grep -E '^(TZ|TZDIR|PG)' | sort || true
+          echo '=== runtime timezone directories ==='
+          find target/pg-embed -maxdepth 5 -type d -name timezone -print 2>/dev/null || true
+          find target/pg-embed -maxdepth 5 -type d -name timezone \
+            -exec ls -la {} \; 2>/dev/null || true
+          find target/pg-embed -maxdepth 5 -type d -name timezone \
+            -exec ls -l {}/UTC {}/Etc/UTC \; 2>&1 || true
+          echo '=== postgresql.conf timezone ==='
+          find target/pg-embed -name postgresql.conf \
+            -exec sh -c 'echo "== $1"; grep -nE "^[[:space:]]*timezone" "$1" || true' _ {} \; \
+            2>/dev/null || true
+          echo '=== PostgreSQL logs ==='
+          find target/pg-embed -name '*.log' \
+            -exec sh -c 'echo "== $1"; tail -80 "$1" || true' _ {} \; 2>/dev/null || true
   build-test:
     runs-on: ubuntu-latest
     permissions:

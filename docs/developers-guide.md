@@ -251,6 +251,11 @@ column combinations, and builder inputs that should fail Diesel trait bounds at
 compile time. Keep runtime SQL rendering assertions focused on valid behaviour
 in the existing unit and integration tests.
 
+Feature-selection contracts belong in the `feature_isolation` workspace
+instead, because they need a build where a feature is off. Its
+`feature-absence` crates hold trybuild `feature_` fixtures for each unselected
+axis; see the [feature isolation gate](#feature-isolation-gate).
+
 Refresh asserted diagnostics only after deliberately changing the expected
 compiler output:
 
@@ -264,6 +269,124 @@ feature enabled for dev builds. Without that feature, Diesel's own `table!`
 macro rejects the table definition before this crate reaches its `ColumnNames`
 boundary. Keep that feature in `[dev-dependencies]` only, so production feature
 selection remains unchanged.
+
+## Feature isolation gate
+
+The `postgres` and `sqlite` features must stay independently selectable, and
+`diesel-async` must appear only when `async` is selected. The root package
+cannot prove this: its `[dev-dependencies]` enable both backends and the async
+stack, so `cargo tree --edges normal` on the root package still unifies the
+dev-dependency features. The gate therefore builds downstream consumers.
+
+`tests/feature_isolation/` is a virtual workspace with its own `Cargo.lock` and
+nine members: the eight fixtures `defaults`, `feature-absence`,
+`feature-absence-postgres`, `feature-absence-sync`, `postgres-sync`,
+`postgres-async`, `sqlite-sync`, and `sqlite-async`, plus the `harness` package
+that drives them. The three `feature-absence` fixtures prove with trybuild that
+an unselected feature grants no `RecursiveCTEExt` implementation:
+`feature-absence` selects only `sqlite`, `feature-absence-postgres` selects only
+`postgres`, and `feature-absence-sync` selects both backends without `async`
+while declaring `diesel-async` directly so the asynchronous connection types
+resolve. Each compiles the types behind the unselected feature itself, so a
+compile-fail case can only fail because the extension implementation is absent.
+The harness has no normal dependencies; `proptest` is a dev-dependency used
+only by its manifest-parser property tests. Each rotation fixture declares
+`diesel` (and, for async cases, `diesel-async`) without backend features, so
+the connection type must come from `diesel-cte-ext`'s feature wiring. The
+`defaults` fixture leaves `default-features` unset, so it checks the published
+default backend set with and without `async`. The PostgreSQL fixtures use
+`pgtestkit` 0.9.0 as a dev-dependency and run against the embedded cluster; the
+SQLite fixtures use an in-memory database. The workspace is excluded from
+`cargo package`, and its lockfile pins the fixtures' resolved versions: the
+embedded PostgreSQL stack and Diesel match the root lock, while some other
+transitive patch versions differ. Refresh it when a fixture manifest changes or
+the root package version changes.
+
+Run a feature-absence trybuild case on its own after fetching the fixture
+workspace dependencies, for example:
+
+```bash
+cargo fetch --locked --manifest-path tests/feature_isolation/Cargo.toml
+cargo test --manifest-path tests/feature_isolation/Cargo.toml \
+  -p feature-absence --test feature_absence --locked --offline
+```
+
+The fetch is required on a fresh checkout because the test command runs offline;
+`make prepare-feature-isolation` performs the same fetch. The
+`make test-feature-isolation` matrix runs all three cases.
+
+Run the gate with:
+
+```bash
+make test-feature-isolation
+```
+
+The target first runs `prepare-feature-isolation`, which prepares the locked
+`pg_worker` through `make prepare-pg-worker`, fetches the fixture workspace,
+and builds every fixture test target with `cargo test --workspace --no-run`,
+mirroring `prepare-nested-builds`. It then runs the harness once with
+`--include-ignored`, so the parser and assertion unit tests and the ignored
+matrix test in `tests/feature_isolation/harness/src/matrix.rs` share one build
+and one environment, reusing those artefacts. The harness runs with
+`PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`, the same derived root
+and worker that `make test` exports, so the PostgreSQL fixtures can start their
+shared cluster without a separate runtime-provisioning step. For each
+single-backend fixture the harness runs `cargo check --lib` (compile-time
+isolation), `cargo tree --edges normal` (the normal dependency graph), and
+`cargo test --lib` (a recursive CTE through the selected connection type). It
+also checks the default and default-plus-async graphs, the combined
+default-backend graph by enabling the fixtures' `both` feature, and compiles
+the root library with no features and with `async` alone. Cargo commands run
+offline against `target/feature-isolation` after the fetch, and the standard
+`RUSTFLAGS` composition applies.
+
+`pgtestkit` 0.9.0 extracts the PostgreSQL archive through `postgresql_archive`
+0.22, which honours hard-link members, so the `UTC` and `Etc/UTC` timezone
+aliases are present in a fresh runtime and Diesel's `SET TIME ZONE 'UTC'`
+succeeds without a local alias-repair step. The former setup-only runtime
+helper and timezone-alias repair workaround were retired when the fixtures
+moved to `pgtestkit`; they are no longer part of the gate.
+
+The `feature-isolation` job in `.github/workflows/ci.yml` runs the same target
+on `ubuntu-24.04`, installs `tzdata`, `libxml2`, and `libgssapi-krb5-2`, and
+sets `TZDIR=/usr/share/zoneinfo` and `GITHUB_TOKEN` for the authenticated
+release lookup.
+
+The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
+`pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in
+synchronous graphs.
+
+To verify the gate itself, temporarily restore the old `diesel-async` feature
+list and strong backend references in the root manifest, then run two separate
+controls. The matrix stops at the first failure, so one ordinary run cannot
+report both leaks:
+
+1. `make test-feature-isolation` must fail on the PostgreSQL case with
+   `fixture postgres-sync must not select libsqlite3-sys in its normal graph`.
+2. Run the harness's targeted negative controls, which exercise the same
+   `assert_async_state` assertion the matrix uses:
+
+   ```bash
+   CARGO_TARGET_DIR=target/feature-isolation/harness \
+     cargo test --manifest-path tests/feature_isolation/Cargo.toml \
+     -p feature-isolation-harness --lib --locked --offline \
+     assertions::tests
+   ```
+
+   `synchronous_graph_is_rejected_when_it_contains_diesel_async` feeds the old
+   manifest's synchronous graph, with `diesel-async` carrying
+   `async-connection-wrapper`, `postgres`, `sqlite`, `sync-connection-wrapper`,
+   `tokio`, and `tokio-postgres`, into the assertion and requires it to fail
+   with
+   `sqlite-sync is synchronous but the normal graph contains diesel-async`.
+   That is the leak the first failure masks. The other three cases prove the
+   assertion still accepts a clean synchronous graph, rejects an async fixture
+   without `diesel-async`, and rejects an async fixture with the wrong backend,
+   so it cannot pass vacuously.
+
+Restore the manifest afterwards. The feature contract and rejected alternatives
+are recorded in
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
 
 ## PostgreSQL test support
 
@@ -298,7 +421,7 @@ re-exports.
 The fixture architecture is recorded in
 [ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the 0.9.0
 adoption in
-[ADR 0004](adrs/adr-0004-adopt-pgtestkit-for-embedded-postgresql-tests.md).
+[ADR 0005](adrs/adr-0005-adopt-pgtestkit-for-embedded-postgresql-tests.md).
 
 Use `make test` for the supported local test workflow. `prepare-pg-worker`
 reads the locked `pgtestkit` version from `cargo metadata --locked`, installs

@@ -2,18 +2,6 @@
 
 ## [Unreleased]
 
-### Changed
-
-- Adopt `pgtestkit` 0.9.0 as the dev-only embedded PostgreSQL test harness,
-  replacing `pg-embed-setup-unpriv` 0.6.3. Test runs use
-  `PG_EMBED_ROOT=target/pg-embed`; `make prepare-pg-worker` installs the locked
-  release worker under `target/` with a lock and atomic publication;
-  `make test-postgres` and a pull-request `postgres-tests` lane run the
-  PostgreSQL tests outside coverage. The mutation testing workflow no longer
-  pins `PG_PASSWORD`; the `PG_PASSWORD` environment variable remains supported
-  by `pgtestkit`. The `PG_RUNTIME_DIR` and `PG_DATA_DIR` run-base variables are
-  retired.
-
 ### Fixed
 
 - Stop `WithCte` reporting a static query ID. Its SQL depends on the runtime
@@ -28,6 +16,31 @@
   library with its locked dependencies. CI checks the library on that release
   with the `msrv` job. This is the library's minimum supported Rust version and
   is separate from the contributor toolchain pinned in `rust-toolchain.toml`.
+
+### Changed
+
+- Make the `postgres` and `sqlite` features independently selectable. Neither
+  backend feature activates the optional `diesel-async` dependency or the other
+  backend, so PostgreSQL-only consumers can use
+  `default-features = false, features = ["postgres"]` without compiling SQLite
+  or the async stack. `async` is now the only feature that adds `diesel-async`
+  (the implicit `diesel-async` feature is gone), and it enables only the
+  selected backend. Consumers that previously relied on Cargo feature
+  unification to obtain `diesel-async` or the other backend should declare the
+  `async` or backend feature explicitly
+  ([#204](https://github.com/leynos/diesel-cte-ext/issues/204)). See the
+  [migration guide](docs/v0-4-0-migration-guide.md).
+- Adopt `pgtestkit` 0.9.0 as the dev-only embedded PostgreSQL test harness,
+  replacing `pg-embed-setup-unpriv` 0.6.3. Test runs use
+  `PG_EMBED_ROOT=target/pg-embed`; `make prepare-pg-worker` installs the locked
+  release worker under `target/` with a lock and atomic publication;
+  `make test-postgres` and a pull-request `postgres-tests` lane run the
+  PostgreSQL tests outside coverage. The feature-isolation fixtures use
+  `pgtestkit` 0.9.0 and the same worker and derived root, retiring the
+  `prepare-embedded-postgres` helper and timezone-alias workaround. The
+  mutation testing workflow no longer pins `PG_PASSWORD`; the `PG_PASSWORD`
+  environment variable remains supported by `pgtestkit`. The `PG_RUNTIME_DIR`
+  and `PG_DATA_DIR` run-base variables are retired.
 
 ## [0.1.2] - 2026-07-21
 
