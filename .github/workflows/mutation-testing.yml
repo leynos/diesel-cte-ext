@@ -45,11 +45,17 @@ jobs:
       # choose ubuntu-24.04.
       # Every cluster lifecycle launches `pg_worker`, including the
       # unprivileged path mutation runs take, so install the worker from
-      # the release archive matching the locked `pgtestkit` version. The
-      # archive strategy avoids a silent multi-minute source fallback and
-      # the version check proves the installed binary matches.
+      # the release archive matching the single locked `pgtestkit` version.
+      # The archive strategy avoids a silent multi-minute source fallback,
+      # the lockfile check rejects missing or multiple versions, and the
+      # version check proves the installed binary matches.
       setup-commands: |
-        pgtestkit_version="$(sed -n '/^name = "pgtestkit"$/{n;s/^version = "\(.*\)"$/\1/p;q;}' Cargo.lock)"
-        test -n "${pgtestkit_version}"
+        pgtestkit_versions="$(sed -n '/^name = "pgtestkit"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
+        test -n "${pgtestkit_versions}"
+        pgtestkit_version_list="$(printf '%s' "${pgtestkit_versions}" | tr '\n' ' ')"
+        pgtestkit_version="${pgtestkit_version_list% }"
+        case "${pgtestkit_version}" in
+          *" "*) printf 'multiple pgtestkit versions in Cargo.lock: %s\n' "${pgtestkit_version}" >&2; exit 1 ;;
+        esac
         cargo binstall --no-confirm --strategies crate-meta-data "pgtestkit@=${pgtestkit_version}"
         test "$(pgtestkit --version)" = "pgtestkit ${pgtestkit_version}"

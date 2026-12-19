@@ -32,7 +32,9 @@ mkdir -p "$fake_bin" "$workspace"
 write_fixture_lock_version 0.9.0
 : > "$log_file"
 
-: "${PG_WORKER_TEST_JQ_OUTPUT=0.9.0}"
+if [ -z "${PG_WORKER_TEST_METADATA_JSON:-}" ]; then
+  PG_WORKER_TEST_METADATA_JSON='{"packages":[{"name":"pgtestkit","version":"0.9.0"}]}'
+fi
 : "${PG_WORKER_TEST_JQ_FAIL=}"
 : "${PG_WORKER_TEST_FAIL_FETCH=}"
 : "${PG_WORKER_TEST_FAIL_BINSTALL=}"
@@ -48,12 +50,19 @@ if [ -z "$real_flock" ]; then
   printf 'flock is required to test the worker release lock\n' >&2
   exit 1
 fi
-export PG_WORKER_TEST_JQ_OUTPUT PG_WORKER_TEST_JQ_FAIL PG_WORKER_TEST_FAIL_FETCH
-export PG_WORKER_TEST_FAIL_BINSTALL PG_WORKER_TEST_INSTALLED_VERSION
-export PG_WORKER_TEST_NO_WORKER PG_WORKER_TEST_BUILD_TARGET
-export PG_WORKER_TEST_FLOCK_RENDEZVOUS PG_WORKER_TEST_BINSTALL_RENDEZVOUS
-export PG_WORKER_TEST_BINSTALL_READY_FILE PG_WORKER_TEST_BINSTALL_RELEASE_FILE
+real_jq="$(command -v jq || true)"
+if [ -z "$real_jq" ]; then
+  printf 'jq is required to evaluate the worker metadata lookup\n' >&2
+  exit 1
+fi
+export PG_WORKER_TEST_METADATA_JSON PG_WORKER_TEST_JQ_FAIL
+export PG_WORKER_TEST_FAIL_FETCH PG_WORKER_TEST_FAIL_BINSTALL
+export PG_WORKER_TEST_INSTALLED_VERSION PG_WORKER_TEST_NO_WORKER
+export PG_WORKER_TEST_BUILD_TARGET PG_WORKER_TEST_FLOCK_RENDEZVOUS
+export PG_WORKER_TEST_BINSTALL_RENDEZVOUS PG_WORKER_TEST_BINSTALL_READY_FILE
+export PG_WORKER_TEST_BINSTALL_RELEASE_FILE
 export PG_WORKER_TEST_REAL_FLOCK="$real_flock"
+export PG_WORKER_TEST_REAL_JQ="$real_jq"
 
 cat > "$fake_bin/cargo" << 'EOF'
 #!/usr/bin/env bash
@@ -69,7 +78,7 @@ case "$1" in
     fi
     ;;
   metadata)
-    printf '{"packages":[{"name":"pgtestkit","version":"0.9.0"}]}\n'
+    printf '%s\n' "$PG_WORKER_TEST_METADATA_JSON"
     ;;
   binstall)
     install_path=
@@ -162,11 +171,10 @@ cat > "$fake_bin/jq" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-cat >/dev/null
 if [ "${PG_WORKER_TEST_JQ_FAIL:-}" = "1" ]; then
   exit 22
 fi
-printf '%s\n' "$PG_WORKER_TEST_JQ_OUTPUT"
+exec "$PG_WORKER_TEST_REAL_JQ" "$@"
 EOF
 
 cat > "$fake_bin/flock" << 'EOF'

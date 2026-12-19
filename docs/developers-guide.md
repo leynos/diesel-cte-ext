@@ -135,10 +135,11 @@ The caller currently sets three inputs:
 - `extra-args: "--all-features"` — mirrors the repository's canonical test
   baseline (`make test` runs with all features enabled), so feature-gated code
   is compiled and exercised against mutants.
-- `setup-commands` — installs the `pg_worker` helper from the release archive
-  matching the `pgtestkit` version in `Cargo.lock`. Every `pgtestkit` cluster
-  lifecycle launches `pg_worker`, including the unprivileged path mutation runs
-  take, so without the worker the PostgreSQL tests would fail.
+- `setup-commands` — rejects missing or multiple `pgtestkit` versions in
+  `Cargo.lock` and installs the `pg_worker` helper from the release archive
+  matching that single version. Every `pgtestkit` cluster lifecycle launches
+  `pg_worker`, including the unprivileged path mutation runs take, so without
+  the worker the PostgreSQL tests would fail.
 
 Every other input keeps the shared workflow's default, including `paths`, which
 this repository does not set.
@@ -458,11 +459,12 @@ holds the build shape (features, profile, target); `TEST_FLAGS` only selects
 tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
-The `prepare-pg-worker` recipe validates that `cargo metadata --locked`
-returned a `pgtestkit` version, checks that every `pgtestkit` entry in the
-separate `tests/feature_isolation/Cargo.lock` resolves that same single
-version, takes an exclusive `flock` on `target/.pgtestkit-<version>.lock` so
-concurrent preparations serialize, then reuses
+The `prepare-pg-worker` recipe requires a single `pgtestkit` version from
+`cargo metadata --locked`, rejects missing or multiple root versions, checks
+that every `pgtestkit` entry in the separate
+`tests/feature_isolation/Cargo.lock` resolves that same version, takes an
+exclusive `flock` on `target/.pgtestkit-<version>.lock` so concurrent
+preparations serialize, then reuses
 `target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
 `pgtestkit --version` reports that exact version and the worker digest matches
 the install stamp written after a verified archive install. Otherwise it

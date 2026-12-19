@@ -34,8 +34,13 @@ EXPECTED_WITH = {
     "exclude-globs": "src/test_support.rs",
     "extra-args": "--all-features",
     "setup-commands": (
-        'pgtestkit_version="$(sed -n \'/^name = "pgtestkit"$/{n;s/^version = "\\(.*\\)"$/\\1/p;q;}\' Cargo.lock)"\n'
-        'test -n "${pgtestkit_version}"\n'
+        'pgtestkit_versions="$(sed -n \'/^name = "pgtestkit"$/{n;s/^version = "\\(.*\\)"$/\\1/p;}\' Cargo.lock)"\n'
+        'test -n "${pgtestkit_versions}"\n'
+        'pgtestkit_version_list="$(printf \'%s\' "${pgtestkit_versions}" | tr \'\\n\' \' \')"\n'
+        'pgtestkit_version="${pgtestkit_version_list% }"\n'
+        'case "${pgtestkit_version}" in\n'
+        '  *" "*) printf \'multiple pgtestkit versions in Cargo.lock: %s\\n\' "${pgtestkit_version}" >&2; exit 1 ;;\n'
+        'esac\n'
         'cargo binstall --no-confirm --strategies crate-meta-data "pgtestkit@=${pgtestkit_version}"\n'
         'test "$(pgtestkit --version)" = "pgtestkit ${pgtestkit_version}"\n'
     ),

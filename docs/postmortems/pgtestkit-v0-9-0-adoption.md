@@ -344,11 +344,11 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
 (`origin/main`), excluding the generated vendored guides and lockfiles:
 
 - Tracked code, test and build changes (excluding Markdown and both
-  lockfiles) added 1476 lines and removed 1114 lines across 23 files.
-  Representative changes: `Makefile` +40 net (91 added, 51 removed);
+  lockfiles) added 1518 lines and removed 1114 lines across 23 files.
+  Representative changes: `Makefile` +50 net (101 added, 51 removed);
   `tests/prepare_pg_worker_makefile.sh` with its sourced support and case files
-  +440 net (718 added, 278 removed; split into a 39-line entry script, a
-  297-line fixture/support script and a 385-line case script to respect the
+  +461 net (739 added, 278 removed; split into a 40-line entry script, a
+  305-line fixture/support script and a 397-line case script to respect the
   400-line code-file limit); the new `postgres_lane_test.py` +143 lines;
   `tests/postgres_recursive.rs` with its two support modules added 398 lines
   and removed 249 (net +149; split into 262-, 254- and 129-line modules, with
@@ -368,7 +368,7 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
 - Repository-owned Markdown documentation outside the vendored guides (this
   postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
-  `CHANGELOG.md` and `README.md`) added 1589 lines and removed 818 (the large
+  `CHANGELOG.md` and `README.md`) added 1606 lines and removed 818 (the large
   removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
   lines; the two feature-isolation migration guides and PR #249's completed
   ExecPlan are excluded from this PR's diff because they arrived on `main`).
@@ -397,13 +397,15 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   pull-request CI job on `ubuntu-24.04`, and workflow contract tests for both
   PostgreSQL CI jobs.
 - Retained debt and limitations: the `smallvec 2.0.0-beta.4` pin must stay
-  until upstream resolution changes; the worker alignment check relies on the
-  sibling `pgtestkit` binary plus a worker digest stamp because `pg_worker`
-  exposes no version query (upstream issue #522); `make prepare-pg-worker` needs
-  `cargo-binstall` and network access on a first run; the mutation reusable
-  workflow hard-codes `ubuntu-latest`, which now resolves to Ubuntu 26.04 and
-  offers no runner input, so a caller pinning a pre-18.6.1 PostgreSQL archive
-  cannot select `ubuntu-24.04` (raised as
+  until upstream resolution changes; the worker alignment check requires a
+  single root `pgtestkit` version and matching fixture lockfile entries, then
+  relies on the sibling `pgtestkit` binary plus a worker digest stamp because
+  `pg_worker` exposes no version query (upstream issue #522);
+  `make prepare-pg-worker` needs `cargo-binstall`, `flock` and network access
+  on a first run; the mutation reusable workflow hard-codes `ubuntu-latest`,
+  which now resolves to Ubuntu 26.04 and offers no runner input, so a caller
+  pinning a pre-18.6.1 PostgreSQL archive cannot select `ubuntu-24.04` (raised
+  as
   [shared-actions issue #774](https://github.com/leynos/shared-actions/issues/774));
   the default 19.0.0 archive runs on Ubuntu 26.04 in the container check;
   root-mode execution was not verified as a normal host user; the CI

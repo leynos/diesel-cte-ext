@@ -22,24 +22,25 @@ assert_default_install_uses_locked_version() {
   assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
 }
 
-assert_fixture_lockfile_mismatch_stops_before_fixture_run() {
-  local output_path="$scratch/output/fixture-lock-mismatch/pg_worker"
+reject_fixture_lockfile_versions() {
+  local name="$1"
+  local expected="$2"
+  shift 2
+  local output_path="$scratch/output/fixture-lock-$name/pg_worker"
   reset_release_cache
-  write_fixture_lock_version 0.8.0
+  write_fixture_lock_versions "$@"
 
   : > "$log_file"
   if run_make PG_WORKER_PATH="$output_path" prepare-feature-isolation \
     >/dev/null 2>"$stderr_file"; then
     write_fixture_lock_version 0.9.0
-    printf 'expected prepare-feature-isolation to reject a fixture lockfile mismatch\n' >&2
+    printf 'expected prepare-feature-isolation to reject fixture versions %s\n' "$*" >&2
     exit 1
   fi
   write_fixture_lock_version 0.9.0
 
-  if ! grep -F -- \
-    'pgtestkit version mismatch: root 0.9.0, fixture lockfile 0.8.0' \
-    "$stderr_file" >/dev/null; then
-    printf 'expected fixture lockfile mismatch diagnostic, got:\n' >&2
+  if ! grep -F -- "$expected" "$stderr_file" >/dev/null; then
+    printf 'expected diagnostic %s, got:\n' "$expected" >&2
     cat "$stderr_file" >&2
     exit 1
   fi
@@ -48,24 +49,35 @@ assert_fixture_lockfile_mismatch_stops_before_fixture_run() {
   test ! -e "$output_path"
 }
 
+assert_fixture_lockfile_mismatch_stops_before_fixture_run() {
+  reject_fixture_lockfile_versions mismatch \
+    'pgtestkit version mismatch: root 0.9.0, fixture lockfile 0.8.0' 0.8.0
+}
+
 assert_fixture_lockfile_multiple_versions_stop_before_fixture_run() {
-  local output_path="$scratch/output/fixture-lock-multiple/pg_worker"
+  reject_fixture_lockfile_versions multiple \
+    'pgtestkit version mismatch: root 0.9.0, fixture lockfile 0.9.0 0.8.0' \
+    0.9.0 0.8.0
+}
+
+assert_multiple_root_versions_stop_before_binstall() {
+  local output_path="$scratch/output/multiple-root/pg_worker"
+  local metadata
+  metadata='{"packages":[{"name":"pgtestkit","version":"0.9.0"},'
+  metadata="${metadata}{\"name\":\"pgtestkit\",\"version\":\"0.8.0\"}]}"
   reset_release_cache
-  write_fixture_lock_versions 0.9.0 0.8.0
 
   : > "$log_file"
-  if run_make PG_WORKER_PATH="$output_path" prepare-feature-isolation \
+  if PG_WORKER_TEST_METADATA_JSON="$metadata" \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker \
     >/dev/null 2>"$stderr_file"; then
-    write_fixture_lock_version 0.9.0
-    printf 'expected multiple fixture pgtestkit versions to be rejected\n' >&2
+    printf 'expected multiple root pgtestkit versions to be rejected\n' >&2
     exit 1
   fi
-  write_fixture_lock_version 0.9.0
-
   if ! grep -F -- \
-    'pgtestkit version mismatch: root 0.9.0, fixture lockfile 0.9.0 0.8.0' \
+    'multiple pgtestkit versions in locked workspace metadata: 0.9.0 0.8.0' \
     "$stderr_file" >/dev/null; then
-    printf 'expected multiple-version fixture lockfile diagnostic, got:\n' >&2
+    printf 'expected multiple root version diagnostic, got:\n' >&2
     cat "$stderr_file" >&2
     exit 1
   fi
@@ -295,7 +307,7 @@ assert_empty_version_stops_before_binstall() {
   reset_release_cache
 
   : > "$log_file"
-  if PG_WORKER_TEST_JQ_OUTPUT="" \
+  if PG_WORKER_TEST_METADATA_JSON='{"packages":[]}' \
     run_make PG_WORKER_PATH="$output_path" prepare-pg-worker >/dev/null 2>&1; then
     printf 'expected prepare-pg-worker to fail with an empty version\n' >&2
     exit 1

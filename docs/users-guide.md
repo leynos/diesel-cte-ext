@@ -347,9 +347,10 @@ Use `make test` for the normal workflow. The PostgreSQL test recipes run
 `pgtestkit` version in `target/pgtestkit-<version>` under an exclusive lock,
 verifies that version and the archive worker digest, and atomically copies
 `pg_worker` to `PG_WORKER_PATH` (by default `target/pg_worker`). It also
-rejects a missing, multiple or mismatching `pgtestkit` version between the root
-`Cargo.lock` and the feature-isolation fixture lockfile before installing or
-publishing a worker. The recipes then export `PG_EMBEDDED_WORKER` and
+rejects missing or multiple `pgtestkit` versions in the root workspace's locked
+metadata, and any missing, multiple or mismatching entry in the
+feature-isolation fixture lockfile, before installing or publishing a worker.
+The recipes then export `PG_EMBEDDED_WORKER` and
 `PG_EMBED_ROOT=target/pg-embed`. Under that project-local derived root,
 `pgtestkit` creates a shared install tree and a per-cluster data slot with its
 own lock and password file, sweeps slots whose owner has exited, and isolates

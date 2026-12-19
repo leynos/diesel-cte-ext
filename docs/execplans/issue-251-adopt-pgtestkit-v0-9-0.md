@@ -307,6 +307,15 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   also flagged the fixed-list timezone `proptest` as random sampling; it is
   replaced by a deterministic `rstest` table over all eight defaults, the fixed
   anchors use `#[rstest]`, and the PostgreSQL test count rises to nineteen.
+- [x] (2026-12-19) Addressed the final reassessment finding that
+  `prepare-pg-worker` and the mutation workflow selected the first `pgtestkit`
+  entry without proving there is only one: the recipe now requires a single root
+  `pgtestkit` version from `cargo metadata --locked`, rejects missing or
+  multiple root versions, and the mutation workflow rejects missing or multiple
+  `Cargo.lock` entries before installing the worker. The fake `jq` in the
+  worker contract tests now evaluates the real query against configurable
+  metadata JSON, a new contract case supplies two root versions, and the
+  workflow contract test pins the new `setup-commands` text.
 
 ## Surprises & discoveries
 

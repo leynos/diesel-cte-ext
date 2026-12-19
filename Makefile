@@ -106,11 +106,21 @@ test-feature-isolation: prepare-feature-isolation ## Prove backend and async fea
 
 prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
 	@set -eu; \
-	version="$$( \
+	root_versions="$$( \
 		$(CARGO) metadata --format-version 1 --locked | \
-		jq -r 'first(.packages[] | select(.name == "pgtestkit") | .version)' \
+		jq -r '.packages[] | select(.name == "pgtestkit") | .version' \
 	)"; \
-	test -n "$$version"; \
+	if [ -z "$$root_versions" ]; then \
+		printf 'pgtestkit version not found in locked workspace metadata\n' >&2; \
+		exit 1; \
+	fi; \
+	root_version_list="$$(printf '%s' "$$root_versions" | tr '\n' ' ')"; \
+	root_version_list="$${root_version_list% }"; \
+	case "$$root_version_list" in \
+		*" "*) printf 'multiple pgtestkit versions in locked workspace metadata: %s\n' "$$root_version_list" >&2; \
+			exit 1 ;; \
+	esac; \
+	version="$$root_version_list"; \
 	fixture_lock="$(dir $(FEATURE_ISOLATION_MANIFEST))Cargo.lock"; \
 	fixture_versions="$$(sed -n '/^name = "pgtestkit"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' "$$fixture_lock")"; \
 	if [ -z "$$fixture_versions" ]; then \
