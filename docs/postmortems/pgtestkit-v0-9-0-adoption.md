@@ -341,11 +341,11 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
 (`origin/main`), excluding the generated vendored guides and lockfiles:
 
 - Tracked code, test and build changes (excluding Markdown and both
-  lockfiles) added 1414 lines and removed 1114 lines across 23 files.
-  Representative changes: `Makefile` +28 net (79 added, 51 removed);
+  lockfiles) added 1464 lines and removed 1114 lines across 23 files.
+  Representative changes: `Makefile` +38 net (89 added, 51 removed);
   `tests/prepare_pg_worker_makefile.sh` with its sourced support and case files
-  +371 net (649 added, 278 removed; split into a 37-line entry script, a
-  282-line fixture/support script and a 333-line case script to respect the
+  +411 net (689 added, 278 removed; split into a 38-line entry script, a
+  295-line fixture/support script and a 359-line case script to respect the
   400-line code-file limit); the new `postgres_lane_test.py` +143 lines;
   `tests/postgres_recursive.rs` with its two support modules added 417 lines
   and removed 249 (net +168; split into 262-, 254- and 148-line modules, with
@@ -365,7 +365,7 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
 - Repository-owned Markdown documentation outside the vendored guides (this
   postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
-  `CHANGELOG.md` and `README.md`) added 1532 lines and removed 819 (the large
+  `CHANGELOG.md` and `README.md`) added 1550 lines and removed 818 (the large
   removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
   lines; the two feature-isolation migration guides and PR #249's completed
   ExecPlan are excluded from this PR's diff because they arrived on `main`).

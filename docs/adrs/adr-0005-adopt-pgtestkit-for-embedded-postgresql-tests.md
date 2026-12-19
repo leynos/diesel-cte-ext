@@ -55,7 +55,8 @@ per test process with a template-cloned database per test, and verifies Diesel's
 database whose default timezone is non-UTC.
 
 `make prepare-pg-worker` reads the locked `pgtestkit` version from
-`cargo metadata --locked`, serializes cache preparation with an exclusive lock,
+`cargo metadata --locked`, checks that the feature-isolation fixture lockfile
+resolves the same version, serializes cache preparation with an exclusive lock,
 caches that release archive in `target/pgtestkit-<version>` with
 `cargo binstall`, and checks the sibling `pgtestkit --version` and a worker
 digest stamp before atomically installing the archive's `pg_worker` to

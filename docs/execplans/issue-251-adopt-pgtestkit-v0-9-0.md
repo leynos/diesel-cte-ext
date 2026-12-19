@@ -286,6 +286,15 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `test-feature-isolation` attempts were stopped by the harness background time
   limit while waiting in the compile admission queue; the rerun against the
   warmed fixture workspace passed.
+- [x] (2026-12-19) Addressed the merged-head assessment finding that
+  `prepare-pg-worker` resolved only the root lockfile while the
+  feature-isolation fixtures use a separate lockfile: the recipe now extracts
+  `pgtestkit` from both `Cargo.lock` files and fails before locking, installing
+  or publishing when the fixture lockfile is missing the version or resolves a
+  different one. `tests/prepare_pg_worker_makefile_cases.sh` changes the
+  fixture lockfile to 0.8.0 and confirms `prepare-feature-isolation` stops
+  before any `cargo binstall` or fixture run, and the worker contract suite plus
+  `make prepare-pg-worker` passed.
 
 ## Surprises & discoveries
 

@@ -17,6 +17,7 @@ source "$script_dir/prepare_pg_worker_makefile_support.sh"
 source "$script_dir/prepare_pg_worker_makefile_cases.sh"
 
 assert_default_install_uses_locked_version
+assert_fixture_lockfile_mismatch_stops_before_fixture_run
 assert_existing_matching_install_is_reused
 assert_stale_worker_is_replaced_from_cached_archive
 assert_non_executable_destination_is_restored

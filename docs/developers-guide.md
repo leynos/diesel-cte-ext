@@ -322,8 +322,9 @@ make test-feature-isolation
 ```
 
 The target first runs `prepare-feature-isolation`, which prepares the locked
-`pg_worker` through `make prepare-pg-worker`, fetches the fixture workspace,
-and builds every fixture test target with `cargo test --workspace --no-run`,
+`pg_worker` through `make prepare-pg-worker` (including the root/fixture
+lockfile version check described below), fetches the fixture workspace, and
+builds every fixture test target with `cargo test --workspace --no-run`,
 mirroring `prepare-nested-builds`. It then runs the harness once with
 `--include-ignored`, so the parser and assertion unit tests and the ignored
 matrix test in `tests/feature_isolation/harness/src/matrix.rs` share one build
@@ -457,9 +458,11 @@ tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
 The `prepare-pg-worker` recipe validates that `cargo metadata --locked`
-returned a `pgtestkit` version, takes an exclusive `flock` on
-`target/.pgtestkit-<version>.lock` so concurrent preparations serialize, then
-reuses `target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
+returned a `pgtestkit` version, checks that the separate
+`tests/feature_isolation/Cargo.lock` resolves the same version, takes an
+exclusive `flock` on `target/.pgtestkit-<version>.lock` so concurrent
+preparations serialize, then reuses
+`target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
 `pgtestkit --version` reports that exact version and the worker digest matches
 the install stamp written after a verified archive install. Otherwise it
 removes that versioned directory and installs the release archive with:

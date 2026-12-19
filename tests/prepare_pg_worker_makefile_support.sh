@@ -14,7 +14,20 @@ workspace="$scratch/workspace"
 log_file="$scratch/calls.log"
 stderr_file="$scratch/stderr.log"
 
+write_fixture_lock_version() {
+  local version="$1"
+  mkdir -p "$workspace/tests/feature_isolation"
+  cat > "$workspace/tests/feature_isolation/Cargo.lock" << EOF
+version = 4
+
+[[package]]
+name = "pgtestkit"
+version = "$version"
+EOF
+}
+
 mkdir -p "$fake_bin" "$workspace"
+write_fixture_lock_version 0.9.0
 : > "$log_file"
 
 : "${PG_WORKER_TEST_JQ_OUTPUT=0.9.0}"

@@ -346,15 +346,18 @@ Use `make test` for the normal workflow. The PostgreSQL test recipes run
 `prepare-pg-worker`, which caches the release archive matching the locked
 `pgtestkit` version in `target/pgtestkit-<version>` under an exclusive lock,
 verifies that version and the archive worker digest, and atomically copies
-`pg_worker` to `PG_WORKER_PATH` (by default `target/pg_worker`). The recipes
-then export `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`. Under
-that project-local derived root, `pgtestkit` creates a shared install tree and
-a per-cluster data slot with its own lock and password file, sweeps slots whose
-owner has exited, and isolates concurrent test processes. Override
-`PG_EMBED_ROOT` to place the root elsewhere, or override `PG_WORKER_PATH` to
-place the worker under another filename; the verified archive worker is
-installed at that exact path. `make test-postgres` runs only the PostgreSQL
-integration tests through the same worker and root setup.
+`pg_worker` to `PG_WORKER_PATH` (by default `target/pg_worker`). It also
+rejects a `pgtestkit` version mismatch between the root `Cargo.lock` and the
+feature-isolation fixture lockfile before installing or publishing a worker.
+The recipes then export `PG_EMBEDDED_WORKER` and
+`PG_EMBED_ROOT=target/pg-embed`. Under that project-local derived root,
+`pgtestkit` creates a shared install tree and a per-cluster data slot with its
+own lock and password file, sweeps slots whose owner has exited, and isolates
+concurrent test processes. Override `PG_EMBED_ROOT` to place the root
+elsewhere, or override `PG_WORKER_PATH` to place the worker under another
+filename; the verified archive worker is installed at that exact path.
+`make test-postgres` runs only the PostgreSQL integration tests through the
+same worker and root setup.
 
 Every `pgtestkit` cluster lifecycle, including unprivileged runs, launches
 `pg_worker`. When bypassing `make test`, run `make prepare-pg-worker` first and
