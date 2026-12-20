@@ -16,9 +16,8 @@ and async Diesel connections.
   compile-time Diesel metadata.
 - Async-ready: enable the `async` feature to extend the helpers to
   `diesel_async` connections.
-- Battle-tested Postgres integration tests powered by
-  `pg_embedded_setup_unpriv`, so CI agents without root privileges can still
-  run the suite end-to-end.
+- Battle-tested Postgres integration tests powered by `pgtestkit`, so CI agents
+  without root privileges can still run the suite end-to-end.
 
 ## Quick start
 
@@ -118,14 +117,14 @@ make test
 [`uv`](https://docs.astral.sh/uv/) and requires a docstring on every Python
 definition under `tests`.
 
-Building the suite requires **Rust 1.94.0 or newer** (pinned in
-`rust-toolchain.toml`). The embedded PostgreSQL worker pulls in
-`postgresql_embedded` and `sqlx`, whose 0.20 and 0.9 releases set that floor.
+Building the suite requires **Rust 1.99.1 or newer** (pinned in
+`rust-toolchain.toml`). The dev-only `pgtestkit` test dependency and its
+`postgresql_embedded` and `sqlx` dependencies declare a Rust 1.94 floor; the
+repository pin is higher.
 
-`make test` spins up an embedded PostgreSQL instance via
-`pg_embedded_setup_unpriv`. The helper automatically provisions binaries,
-configures `$PGPASSFILE`, and reuses one shared cluster while each test
-receives an isolated temporary database. No manual Postgres installation is
-required.
+`make test` spins up an embedded PostgreSQL instance via `pgtestkit`. The
+helper provisions a cached PostgreSQL installation, prepares a per-cluster
+password file, and reuses one shared cluster while each test receives an
+isolated temporary database. No manual Postgres installation is required.
 
 Have fun composing queries!

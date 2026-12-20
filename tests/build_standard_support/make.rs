@@ -13,6 +13,7 @@ use super::{
 /// being defined fails the contract rather than dropping out of it.
 const DEVELOPMENT_TARGETS: &[&str] = &[
     "test",
+    "test-postgres",
     "typecheck",
     "lint",
     "build",

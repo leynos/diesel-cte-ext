@@ -1,0 +1,42 @@
+record,phase,command,exit,wall_seconds,ru_maxrss_kb,peak_descendant_rss_sum_kb,peak_descendant_rss_single_kb,user_seconds,sys_seconds
+bench-baseline-prepare-pg-worker,baseline,"['make', 'prepare-pg-worker']",,2178.291,101996,,,55.222,15.890
+bench-baseline-test-build,baseline,"['cargo', 'test', '--all-features', '--test', 'postgres_recursive', '--no-run']",,2767.491,101916,,,63.151,17.907
+bench-baseline-single-cold,baseline,"['./target/debug/deps/postgres_recursive-6dd1f1814acf3472', '--exact', 'recursive_sequence_via_sync_conn', '--nocapture']",0,18.995,68124,109420,70712,2.092,0.848
+bench-baseline-single-warm,baseline,"['./target/debug/deps/postgres_recursive-6dd1f1814acf3472', '--exact', 'recursive_sequence_via_sync_conn']",0,1.180,42084,85928,43936,0.284,0.424
+bench-baseline-full-cold,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,8.102,66896,102940,55728,2.241,0.984
+bench-baseline-full-freshrun,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,2.562,42488,77204,44100,0.337,0.598
+bench-baseline-full-par-1,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,2.548,42624,88160,41800,0.349,0.574
+bench-baseline-full-par-2,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,2.348,41156,87636,44144,0.345,0.570
+bench-baseline-full-par-3,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,2.467,41452,87460,44152,0.356,0.560
+bench-baseline-full-ser-1,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472', '--test-threads=1']",0,3.116,42320,79684,44144,0.355,0.628
+bench-baseline-full-ser-2,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472', '--test-threads=1']",0,3.232,41548,86036,43948,0.333,0.644
+bench-baseline-conc-a,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,2.681,43092,87176,44272,0.332,0.442
+bench-baseline-conc-b,baseline,"['/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/bench-baseline-251/target/debug/deps/postgres_recursive-6dd1f1814acf3472']",0,2.750,42016,87800,41828,0.347,0.613
+after-prepare-pg-worker-cold,adopted,"['make', 'prepare-pg-worker', 'PG_WORKER_PATH=/tmp/after-prepare-pg-worker-cold-target/pg_worker']",0,2.568,103872,115992,102228,0.515,0.295
+after-prepare-pg-worker-reuse,adopted,"['make', 'prepare-pg-worker']",0,1.242,102732,115176,104228,0.386,0.361
+after-prepare-pg-worker-drift,adopted,"['make', 'prepare-pg-worker', 'PG_WORKER_PATH=/home/leynos/.lody/repos/github---leynos---diesel-cte-ext/worktrees/51bc7329-f9ed-4716-8ab8-4f0b3fc7b884/target/pg-drift-251/pg_worker']",0,4.431,102336,120112,102308,0.619,0.586
+after-test-build,adopted,"['cargo', 'test', '--all-features', '--test', 'postgres_recursive', '--no-run']",0,3064.653,102076,,,66.585,18.989
+bench-after-single-cold,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048', '--exact', 'recursive_sequence_via_sync_conn', '--nocapture']",0,21.456,129352,114860,89956,1.049,1.469
+bench-after-single-warm,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048', '--exact', 'recursive_sequence_via_sync_conn']",0,1.319,53420,91972,57532,0.315,0.451
+bench-after-full-cold,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,8.541,123188,118292,86352,1.022,1.388
+bench-after-full-warm-1,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,2.989,54544,100848,57112,0.468,0.603
+bench-after-full-warm-2,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,4.542,56644,94136,58080,0.443,0.487
+bench-after-full-warm-3,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,3.986,55144,93552,57720,0.681,0.727
+bench-after-conc-a,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,3.014,41492,95468,41968,0.401,0.621
+bench-after-conc-b,adopted,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,3.119,42568,94676,42772,0.383,0.427
+bench-after186-single-cold,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048', '--exact', 'recursive_sequence_via_sync_conn']",0,3.597,42364,94008,44292,0.480,0.694
+bench-after186-single-warm,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048', '--exact', 'recursive_sequence_via_sync_conn']",0,1.380,39920,78432,43692,0.354,0.418
+bench-after186-full-cold,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,4.422,39268,70704,42372,0.576,0.886
+bench-after186-full-freshrun,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,2.573,42756,79040,44188,0.383,0.544
+bench-after186-full-par-1,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,2.375,41548,93076,43856,0.365,0.430
+bench-after186-full-par-2,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,2.651,43204,76756,43880,0.388,0.429
+bench-after186-full-par-3,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,2.361,41404,77232,43920,0.397,0.439
+bench-after186-full-ser-1,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048', '--test-threads=1']",0,2.803,41624,91980,41832,0.389,0.330
+bench-after186-full-ser-2,adopted-pg18.6.0,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048', '--test-threads=1']",0,3.317,40800,94668,43996,0.411,0.424
+bench-after1861-full,adopted-pg18.6.1,"['./target/debug/deps/postgres_recursive-ccc6abd4ab361048']",0,5.543,92004,99368,54172,0.807,1.255
+after-make-test-postgres-cold,adopted-make,"['make', 'test-postgres']",0,22.206,113728,190096,101748,1.658,2.732
+after-make-test-postgres-warm-1,adopted-make,"['make', 'test-postgres']",0,6.089,102080,197676,102216,1.043,1.685
+after-make-test-postgres-warm-2,adopted-make,"['make', 'test-postgres']",0,4.526,102564,189560,102308,1.015,1.005
+bench-fix-prepare-cold,adopted-fix,"['make', 'prepare-pg-worker']",0,3.826,102820,113072,102388,0.757,0.450
+bench-fix-prepare-reuse,adopted-fix,"['make', 'prepare-pg-worker']",0,0.537,103376,114976,103860,0.297,0.216
+bench-fix-prepare-stale,adopted-fix,"['make', 'prepare-pg-worker']",0,0.530,103368,114764,103496,0.293,0.213

@@ -334,24 +334,50 @@ let parts = RecursiveParts::new(
 );
 ```
 
-## Testing with `pg_embedded_setup_unpriv`
+## Testing with `pgtestkit`
 
-The PostgreSQL integration tests use `pg_embedded_setup_unpriv` to run embedded
-PostgreSQL without requiring a system PostgreSQL service. A test process starts
-one shared embedded cluster handle, and each PostgreSQL test receives its own
-temporary database cloned from a template. This keeps database state isolated
-without paying the cost of starting a new server for every test.
+The PostgreSQL integration tests use `pgtestkit` to run embedded PostgreSQL
+without requiring a system PostgreSQL service. A test process starts one shared
+embedded cluster handle, and each PostgreSQL test receives its own temporary
+database cloned from a template. This keeps database state isolated without
+paying the cost of starting a new server for every test.
 
-Use `make test` for the normal workflow. The Makefile runs `prepare-pg-worker`,
-builds the locked `pg_worker` helper, exports `PG_EMBEDDED_WORKER`, and creates
-a unique writable runtime base under `target/pg-embed-runs/<run-id>`.
-`PG_RUNTIME_DIR` and `PG_DATA_DIR` live under that base, which is created with
-the sticky bit set, so the helper can use it safely.
+Use `make test` for the normal workflow. The PostgreSQL test recipes run
+`prepare-pg-worker`, which caches the release archive matching the locked
+`pgtestkit` version in `target/pgtestkit-<version>` under an exclusive lock,
+verifies that version and the archive worker digest, and atomically copies
+`pg_worker` to `PG_WORKER_PATH` (by default `target/pg_worker`). It also
+rejects missing or multiple `pgtestkit` versions in the root workspace's locked
+metadata, and any missing, multiple or mismatching entry in the
+feature-isolation fixture lockfile, before installing or publishing a worker.
+The recipes then export `PG_EMBEDDED_WORKER` and
+`PG_EMBED_ROOT=target/pg-embed`. Under that project-local derived root,
+`pgtestkit` creates a shared install tree and a per-cluster data slot with its
+own lock and password file, sweeps slots whose owner has exited, and isolates
+concurrent test processes. Override `PG_EMBED_ROOT` to place the root
+elsewhere, or override `PG_WORKER_PATH` to place the worker under another
+filename; the verified archive worker is installed at that exact path.
+`make test-postgres` runs only the PostgreSQL integration tests through the
+same worker and root setup.
 
-When bypassing `make test`, unprivileged `cargo test` runs may use the upstream
-defaults. Root-capable runs must prepare `pg_worker` first and export
-`PG_EMBEDDED_WORKER` themselves; run `make prepare-pg-worker`, then set
-`PG_EMBEDDED_WORKER=target/pg_worker`.
+Every `pgtestkit` cluster lifecycle, including unprivileged runs, launches
+`pg_worker`. When bypassing `make test`, run `make prepare-pg-worker` first and
+either put `target` on `PATH` or set
+`PG_EMBEDDED_WORKER="$PWD/target/pg_worker"`. `make prepare-pg-worker` requires
+`cargo-binstall`, `flock` and network access on a first run; later runs reuse
+the verified versioned cache in `target/` and replace a missing, non-executable
+or differing destination worker. Concurrent preparations serialize on the
+release lock file in `target/`, and a termination signal during installation
+stops the recipe before verification or publication.
+
+The vendored upstream `pgtestkit` users' guide records Ubuntu 26.04 as
+unsupported based on the PostgreSQL 17.11.0 archive. In a rootless Podman
+`ubuntu:26.04` check, this repository measured that the PostgreSQL 18.6.1 and
+19.0.0 archives bundle `libxml2.so.2` and `libgssapi_krb5.so.2`, pass the
+runtime preflight and start; the pull-request PostgreSQL lane remains on
+`ubuntu-24.04` while upstream guidance is updated. See
+[ADR 0005](adrs/adr-0005-adopt-pgtestkit-for-embedded-postgresql-tests.md) and
+the [adoption assessment](pgtestkit-adoption-assessment.md).
 
 The suite deliberately does not use an external PostgreSQL test URL. Embedded
 PostgreSQL keeps local, Continuous Integration, and sandboxed agent runs on the

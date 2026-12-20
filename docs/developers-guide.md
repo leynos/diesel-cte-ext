@@ -5,18 +5,21 @@
 The pinned Rust toolchain is **1.99.1** and includes `rustfmt`, `clippy`, and
 `rust-analyzer`. The pin moved from 1.94.0 to 1.99.1 on 2026-10-31 with
 Dependabot's toolchain bump, carried here with the snapshot refresh the newer
-compiler needed. The earlier 1.94.0 pin was set when the
-`pg-embed-setup-unpriv` 0.5.2 test dependency required that release through its
-transitive crates. With 0.6.3 locked, the highest `rust-version` any locked
-package declares is 1.92 (`postgresql_embedded`, `postgresql_commands`,
-`postgresql_archive` and `pg-embed-setup-unpriv` itself), read from
-`cargo metadata --locked`, so the dependency tree no longer requires 1.94.0.
-Lowering the repository's toolchain is a separate decision that the dependency
-bump did not make; the declared floors were not verified by a build on 1.92. Run
-`rustup toolchain install` from the repository root after changing
-`rust-toolchain.toml` so local language-server, formatting, and linting
-behaviour stays aligned with Continuous Integration (CI). Run `make typecheck`
-to type-check every target with all features enabled.
+compiler needed. The dev-only `pgtestkit` 0.9.0 dependency, together with its
+`postgresql_embedded`, `postgresql_archive`, `postgresql_commands` and `sqlx`
+dependencies, declares a Rust 1.94 floor. The repository pin stays above that
+floor; the library itself keeps its declared Rust 1.86 minimum supported Rust
+version (MSRV). Run `rustup toolchain install` from the repository root after
+changing `rust-toolchain.toml` so local language-server, formatting, and
+linting behaviour stays aligned with Continuous Integration (CI). Run
+`make typecheck` to type-check every target with all features enabled.
+
+The lockfile pins `smallvec` to `2.0.0-beta.4`. A fresh resolution under the
+workspace's `resolver = "2"` selects `smallvec 2.0.0-rc.2`, whose
+`rust-version = "1.100"` exceeds the pinned toolchain. Keep the pin (or use an
+MSRV-aware resolver, or `resolver = "3"`, when regenerating) until upstream
+dependencies narrow the pre-release requirement; see
+[pg-embed-setup-unpriv#523](https://github.com/leynos/pg-embed-setup-unpriv/issues/523).
 
 ## Minimum supported Rust version
 
@@ -132,11 +135,19 @@ The caller currently sets three inputs:
 - `extra-args: "--all-features"` — mirrors the repository's canonical test
   baseline (`make test` runs with all features enabled), so feature-gated code
   is compiled and exercised against mutants.
-- `setup-commands` — pins `PG_PASSWORD` for the embedded PostgreSQL cluster.
-  The `pg-embed-setup-unpriv` library otherwise generates a fresh random
-  superuser password per run while cluster state persists between runs, so a
-  second plain `cargo test` in the same job would fail to authenticate; a fixed
-  password keeps every per-mutant run consistent with the baseline run.
+- `setup-commands` — rejects missing or multiple `pgtestkit` versions in
+  `Cargo.lock` and installs `pgtestkit` and `pg_worker` from the release
+  archive matching that single version. Every `pgtestkit` cluster lifecycle
+  launches `pg_worker`, including the unprivileged path mutation runs take, so
+  without the worker the PostgreSQL tests would fail. This snippet deliberately
+  uses its own version check and PATH install instead of
+  `make prepare-pg-worker`: the shared reusable workflow runs it on an
+  ephemeral runner and invokes `cargo test` directly without exporting
+  `PG_EMBEDDED_WORKER`, so `pg_worker` must be on `PATH`. It therefore omits
+  the Make target's exclusive lock, versioned cache, digest stamp and
+  fixture-lockfile alignment, which protect concurrent local preparations and
+  the separate feature-isolation workspace; it keeps the single-root-version
+  check and verifies `pgtestkit --version` after installation.
 
 Every other input keeps the shared workflow's default, including `paths`, which
 this repository does not set.
@@ -293,12 +304,12 @@ only by its manifest-parser property tests. Each rotation fixture declares
 the connection type must come from `diesel-cte-ext`'s feature wiring. The
 `defaults` fixture leaves `default-features` unset, so it checks the published
 default backend set with and without `async`. The PostgreSQL fixtures use
-`pg-embed-setup-unpriv` as a dev-dependency and run against the embedded
-cluster; the SQLite fixtures use an in-memory database. The workspace is
-excluded from `cargo package`, and its lockfile pins the fixtures' resolved
-versions: the embedded PostgreSQL stack and Diesel match the root lock, while
-some other transitive patch versions differ. Refresh it when a fixture manifest
-changes or the root package version changes.
+`pgtestkit` 0.9.0 as a dev-dependency and run against the embedded cluster; the
+SQLite fixtures use an in-memory database. The workspace is excluded from
+`cargo package`, and its lockfile pins the fixtures' resolved versions: the
+embedded PostgreSQL stack and Diesel match the root lock, while some other
+transitive patch versions differ. Refresh it when a fixture manifest changes or
+the root package version changes.
 
 Run a feature-absence trybuild case on its own after fetching the fixture
 workspace dependencies, for example:
@@ -319,41 +330,39 @@ Run the gate with:
 make test-feature-isolation
 ```
 
-The target first runs `prepare-feature-isolation`, which builds the locked
-`pg_worker` helper and the setup-only `pg_embedded_setup_unpriv` helper,
-fetches the fixture workspace, prepares the pinned PostgreSQL runtime, and
+The target first runs `prepare-feature-isolation`, which prepares the locked
+`pg_worker` through `make prepare-pg-worker` (including the root/fixture
+lockfile version check described below), fetches the fixture workspace, and
 builds every fixture test target with `cargo test --workspace --no-run`,
 mirroring `prepare-nested-builds`. It then runs the harness once with
 `--include-ignored`, so the parser and assertion unit tests and the ignored
 matrix test in `tests/feature_isolation/harness/src/matrix.rs` share one build
-and one environment, reusing those artefacts. For each single-backend fixture
-the harness runs `cargo check --lib` (compile-time isolation),
-`cargo tree --edges normal` (the normal dependency graph), and
+and one environment, reusing those artefacts. The harness runs with
+`PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`, the same derived root
+and worker that `make test` exports, so the PostgreSQL fixtures can start their
+shared cluster without a separate runtime-provisioning step. For each
+single-backend fixture the harness runs `cargo check --lib` (compile-time
+isolation), `cargo tree --edges normal` (the normal dependency graph), and
 `cargo test --lib` (a recursive CTE through the selected connection type). It
 also checks the default and default-plus-async graphs, the combined
 default-backend graph by enabling the fixtures' `both` feature, and compiles
 the root library with no features and with `async` alone. Cargo commands run
 offline against `target/feature-isolation` after the fetch, and the standard
-`RUSTFLAGS` composition applies. The target pins the embedded PostgreSQL
-runtime with `PG_EMBED_VERSION_REQ=18.6.1` and runs the server with `TZ=UCT`.
+`RUSTFLAGS` composition applies.
 
-The upstream PostgreSQL archive stores `share/timezone/UTC` and
-`share/timezone/Etc/UTC` as hard links to `UCT`. The extractor used by
-`postgresql_embedded` recreates directories, regular files and symbolic links,
-but skips hard-link members, so the installed runtime can resolve `UCT` while
-`UTC` is missing. Diesel's `PgConnection::establish` unconditionally runs
-`SET TIME ZONE 'UTC'`, and PostgreSQL rejects that with
-`invalid value for parameter "TimeZone": "UTC"` when the zone database lacks
-the zone; ambient `TZ` or `PGTZ` values cannot change that.
-`prepare-embedded-postgres` therefore installs the runtime once through the
-setup-only helper, using a scratch data directory so the fixtures keep their
-own cluster state and passwords, and
-`scripts/restore_postgres_timezone_aliases.py` copies `UCT` over the missing
-aliases before any fixture starts a server. The script is idempotent and fails
-loudly if a future archive changes the layout.
+`pgtestkit` 0.9.0 extracts the PostgreSQL archive through `postgresql_archive`
+0.22, which honours hard-link members, so the `UTC` and `Etc/UTC` timezone
+aliases are present in a fresh binary cache and Diesel's `SET TIME ZONE 'UTC'`
+succeeds without a local alias-repair step. A binary cache entry filled by an
+older extractor can still lack the aliases; remove that cache entry before
+retrying, as the vendored users' guide advises. The former setup-only runtime
+helper and timezone-alias repair workaround were retired when the fixtures
+moved to `pgtestkit`; they are no longer part of the gate.
 
 The `feature-isolation` job in `.github/workflows/ci.yml` runs the same target
-and sets `TZDIR=/usr/share/zoneinfo`.
+on `ubuntu-24.04`, installs `tzdata`, `libxml2`, and `libgssapi-krb5-2`, and
+sets `TZDIR=/usr/share/zoneinfo` and `GITHUB_TOKEN` for the authenticated
+release lookup.
 
 The graph assertions are: no `libsqlite3-sys` in PostgreSQL-only graphs, no
 `pq-sys` or `tokio-postgres` in SQLite-only graphs, and no `diesel-async` in
@@ -393,39 +402,63 @@ are recorded in
 
 ## PostgreSQL test support
 
-This crate uses `pg-embed-setup-unpriv` for PostgreSQL-backed integration tests
-because embedded PostgreSQL setup crosses process, filesystem, and privilege
+This crate uses `pgtestkit` for PostgreSQL-backed integration tests because
+embedded PostgreSQL setup crosses process, filesystem, and privilege
 boundaries. Keeping that behaviour in a dedicated helper avoids scattering
 directory ownership, PostgreSQL binary caching, password file handling, and
 cluster lifecycle policy through this crate's tests.
 
 The dependency is especially important for sandboxed agentic development. These
 workspaces often run automation as `root`, while PostgreSQL refuses to
-initialize or run as `root`. `pg-embed-setup-unpriv` detects that case,
-prepares the runtime and data directories with the permissions PostgreSQL
-expects, and delegates lifecycle commands to a worker helper that drops to the
-`nobody` user. The test harness can therefore keep its original process
-identity without mutating the effective user ID mid-test.
+initialize or run as `root`. `pgtestkit` detects that case, prepares the
+runtime and data directories with the permissions PostgreSQL expects, and
+delegates lifecycle commands to a worker helper that drops to the `nobody`
+user. The test harness can therefore keep its original process identity without
+mutating the effective user ID mid-test.
 
-Local PostgreSQL tests should prefer the existing `pg-embed-setup-unpriv`
-helpers instead of starting PostgreSQL directly. This keeps root and
-unprivileged execution paths aligned, preserves deterministic environment
-variables such as `PGPASSFILE` and `TZDIR`, and makes failures easier to
-diagnose in Continuous Integration (CI) and agent sandboxes.
+Local PostgreSQL tests should prefer the existing `pgtestkit` helpers instead
+of starting PostgreSQL directly. This keeps root and unprivileged execution
+paths aligned, preserves deterministic environment variables such as
+`PGPASSFILE` and `TZDIR`, and makes failures easier to diagnose in Continuous
+Integration (CI) and agent sandboxes.
 
 PostgreSQL integration tests use one shared embedded cluster per test process
 and create one template-cloned temporary database for each test. The shared
 cluster avoids repeated PostgreSQL bootstrap work, while each
-`TemporaryDatabase` keeps mutable database state isolated between tests.
+`TemporaryDatabase` keeps mutable database state isolated between tests. Tests
+call the documented `pgtestkit::fixtures::shared_cluster_handle` helper and use
+the `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
+re-exports.
 
 The fixture architecture is recorded in
-[`docs/adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md`](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md).
+[ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the 0.9.0
+adoption in
+[ADR 0005](adrs/adr-0005-adopt-pgtestkit-for-embedded-postgresql-tests.md).
 
-Use `make test` for the supported local test workflow. The target uses `jq` to
-locate the locked `pg-embed-setup-unpriv` dependency manifest, builds its
-`pg_worker` binary into `target/pg_worker`, exports `PG_EMBEDDED_WORKER`, and
-then runs `cargo test --all-targets --all-features`. This keeps root-agent runs
-aligned with CI and avoids hidden worker builds inside Rust test code.
+Use `make test` for the supported local test workflow. `prepare-pg-worker`
+requires `cargo-binstall` for a cold archive install and `flock` for the
+release lock, alongside Cargo and `jq`, on `PATH`. It reads the locked
+`pgtestkit` version from `cargo metadata --locked`, installs the matching
+release archive into a versioned `target/pgtestkit-<version>` cache directory
+with `cargo binstall`, verifies it through the sibling `pgtestkit --version`
+binary (`pg_worker` itself exposes no version flag), and copies the archive's
+`pg_worker` to `PG_WORKER_PATH` when the destination is absent or differs.
+`make test` exports `PG_EMBEDDED_WORKER` and `PG_EMBED_ROOT=target/pg-embed`,
+then runs `cargo test --all-targets --all-features`. Under that derived root
+`pgtestkit` creates the shared install tree and per-cluster data slots,
+sweeping dead slots and isolating concurrent test processes.
+`make test-postgres` runs only `tests/postgres_recursive.rs` through the same
+setup; the CI `postgres-tests` job uses it so the PostgreSQL tests execute on
+pull requests outside `cfg(coverage)`. That job pins `ubuntu-24.04`, the host
+image the pgtestkit users' guide verifies, and installs its documented runtime
+packages. The guide's Ubuntu 26.04 gap was measured with the PostgreSQL 17.11.0
+archive, which lacks a bundled `libxml2.so.2`; the current default 19.0.0
+archive (and 18.6.1) bundles that library and passes the preflight on Ubuntu
+26.04, as verified in a container check. The lane stays on the verified image
+until upstream updates its host-image guidance. Its test step receives the
+repository token as `GITHUB_TOKEN` because `postgresql_archive` lists
+theseus-rs releases through `api.github.com`, where unauthenticated shared
+runner IPs hit rate limits (HTTP 403).
 
 Before that run, `make test` pays for the trybuild tests' nested builds outside
 the timed run: it builds the test binaries with `cargo test --no-run`, then
@@ -436,32 +469,58 @@ holds the build shape (features, profile, target); `TEST_FLAGS` only selects
 tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
-`prepare-pg-worker` derives the worker install source from `PG_WORKER_PROFILE`
-so the copied binary follows Cargo's built-in output directories:
-
-- `dev` and `test` use `target/debug/pg_worker`;
-- `release` and `bench` use `target/release/pg_worker`;
-- custom profiles use `target/<profile>/pg_worker`.
-
-The recipe validates that `cargo metadata --locked` returned a
-`pg-embed-setup-unpriv` `manifest_path`, then chains manifest lookup, build,
-and install with `&&`. This fail-fast flow prevents a missing manifest or
-failed build from falling through to a misleading install step. Run
-`make test-prepare-pg-worker` to exercise the profile mapping and empty
-manifest error path without performing a real Cargo build.
-
-For the focused PostgreSQL integration test as an unprivileged user, run:
+The `prepare-pg-worker` recipe is an orchestration wrapper around two
+repository-internal scripts with explicit inputs and outputs. The query unit,
+`scripts/resolve_pgtestkit_version.sh`, requires a single `pgtestkit` version
+from `cargo metadata --locked`, rejects missing or multiple root versions,
+checks that every `pgtestkit` entry in the separate
+`tests/feature_isolation/Cargo.lock` resolves that same version, and prints
+that version. The installation unit, `scripts/prepare_pg_worker.sh`, takes the
+version, workspace root and output path; it takes an exclusive `flock` on
+`target/.pgtestkit-<version>.lock` so concurrent preparations serialize, then
+reuses `target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
+`pgtestkit --version` reports that exact version and the worker digest matches
+the install stamp written after a verified archive install. Otherwise it
+removes that versioned directory and installs the release archive with:
 
 ```bash
-cargo test --all-features --test postgres_recursive
+cargo binstall --no-confirm --install-path "target/pgtestkit-<version>" \
+  --strategies crate-meta-data "pgtestkit@=<version>"
 ```
 
-Root invocations that bypass `make test` must prepare and export
+After verification it writes the stamp atomically, fails when the version is
+wrong or `pg_worker` is absent from the archive, and installs the archive
+worker atomically to `PG_WORKER_PATH` unless the destination is executable and
+already has identical contents. The installation script removes a temporary
+file on `EXIT` and exits non-zero on `HUP`, `INT` or `TERM`, so a signal during
+`cargo binstall` stops before verification or publication. The Makefile's
+`fetch-locked` prerequisite and both scripts accept the `CARGO` override: an
+existing executable path is kept as one argument even when it contains spaces,
+while other values such as `CARGO='cargo +stable'` are split into a command and
+its arguments so the toolchain selector reaches `cargo fetch`, `cargo metadata`
+and `cargo binstall`. The default destination is `target/pg_worker`; overriding
+`PG_WORKER_PATH` with a different filename copies the verified worker to that
+exact path. These scripts are internal to this build; callers use
+`make prepare-pg-worker` rather than invoking them directly. Run
+`make test-prepare-pg-worker` to exercise success, reuse, stale or
+non-executable destination replacement, tampered or missing archive worker
+reinstall, version mismatch, custom worker filename, coordinated concurrent
+preparations held at the release lock, a signal during installation, metadata
+failure and failed-download paths with fake tooling.
+
+For the focused PostgreSQL integration test, run:
+
+```bash
+make test-postgres
+```
+
+Direct invocations that bypass `make` must prepare the worker and export
 `PG_EMBEDDED_WORKER` themselves:
 
 ```bash
 make prepare-pg-worker
 PG_EMBEDDED_WORKER="${PWD}/target/pg_worker" \
+  PG_EMBED_ROOT="${PWD}/target/pg-embed" \
   cargo test --all-features --test postgres_recursive
 ```
 
@@ -470,7 +529,12 @@ suite relies on embedded PostgreSQL so local, CI and sandboxed agent runs use
 the same lifecycle and cleanup behaviour.
 
 For usage details, see
-[`docs/pg-embed-setup-unpriv-users-guide.md`](pg-embed-setup-unpriv-users-guide.md).
+[`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) and the
+[`v0.9.0 migration guide`](pgtestkit-v0-9-0-migration-guide.md). The
+repository's adoption assessment, harness inventory and benchmark evidence are
+recorded in
+[`docs/pgtestkit-adoption-assessment.md`](pgtestkit-adoption-assessment.md) and
+[`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md).
 
 ## Fetching dependencies before tests
 

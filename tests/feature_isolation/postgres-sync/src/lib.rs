@@ -31,7 +31,7 @@ mod tests {
     //! Runtime proof against the embedded PostgreSQL cluster.
 
     use super::*;
-    use pg_embedded_setup_unpriv::test_support::shared_cluster_handle;
+    use pgtestkit::fixtures::shared_cluster_handle;
     use std::error::Error;
 
     #[test]

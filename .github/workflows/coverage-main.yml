@@ -72,8 +72,8 @@ jobs:
         with:
           output-path: lcov.info
           format: lcov
-          # See ci.yml: preserve plain `cargo test` to avoid the
-          # embedded PostgreSQL random-password rerun trap.
+          # See ci.yml: the PostgreSQL integration tests are compiled out
+          # under cfg(coverage) and run by ci.yml's postgres-tests job.
           use-cargo-nextest: 'false'
           with-ratchet: 'true'
       # No env binds the token. The uploader is a composite action: a token in
