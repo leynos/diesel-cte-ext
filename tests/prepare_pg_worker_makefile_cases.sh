@@ -104,7 +104,7 @@ assert_cargo_selector_reaches_metadata_and_binstall() {
 
 assert_cargo_path_with_spaces_stays_one_argument() {
   local output_path="$scratch/output/cargo-spaces/pg_worker"
-  local archive_dir spaced_dir version
+  local archive_dir spaced_dir
   archive_dir="$(release_dir_for 0.9.0)"
   spaced_dir="$scratch/pg tools"
   reset_release_cache
@@ -113,21 +113,11 @@ assert_cargo_path_with_spaces_stays_one_argument() {
   chmod 0755 "$spaced_dir/cargo"
 
   : > "$log_file"
-  version="$(env --default-signal=HUP,INT,TERM \
-    PATH="$fake_bin:$PATH" \
-    PG_WORKER_TEST_LOG="$log_file" \
-    CARGO="$spaced_dir/cargo" \
-    bash "$repo_root/scripts/resolve_pgtestkit_version.sh" \
-    "$workspace/tests/feature_isolation/Cargo.lock")"
-  test "$version" = '0.9.0'
-  env --default-signal=HUP,INT,TERM \
-    PATH="$fake_bin:$PATH" \
-    PG_WORKER_TEST_LOG="$log_file" \
-    CARGO="$spaced_dir/cargo" \
-    bash "$repo_root/scripts/prepare_pg_worker.sh" \
-    "$version" "$workspace" "$output_path"
+  run_make CARGO="$spaced_dir/cargo" PG_WORKER_PATH="$output_path" \
+    prepare-pg-worker >/dev/null
 
   test -x "$output_path"
+  assert_log_contains 'cargo fetch --locked --target host-tuple'
   assert_log_contains 'cargo metadata --format-version 1 --locked'
   assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
 }

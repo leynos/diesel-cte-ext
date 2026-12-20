@@ -493,19 +493,20 @@ wrong or `pg_worker` is absent from the archive, and installs the archive
 worker atomically to `PG_WORKER_PATH` unless the destination is executable and
 already has identical contents. The installation script removes a temporary
 file on `EXIT` and exits non-zero on `HUP`, `INT` or `TERM`, so a signal during
-`cargo binstall` stops before verification or publication. Both scripts accept
-the Makefile's `CARGO` override: an existing executable path is kept as one
-argument even when it contains spaces, while other values such as
-`CARGO='cargo +stable'` are split into a command and its arguments so the
-toolchain selector reaches both `cargo metadata` and `cargo binstall`. The
-default destination is `target/pg_worker`; overriding `PG_WORKER_PATH` with a
-different filename copies the verified worker to that exact path. These scripts
-are internal to this build; callers use `make prepare-pg-worker` rather than
-invoking them directly. Run `make test-prepare-pg-worker` to exercise success,
-reuse, stale or non-executable destination replacement, tampered or missing
-archive worker reinstall, version mismatch, custom worker filename, coordinated
-concurrent preparations held at the release lock, a signal during installation,
-metadata failure and failed-download paths with fake tooling.
+`cargo binstall` stops before verification or publication. The Makefile's
+`fetch-locked` prerequisite and both scripts accept the `CARGO` override: an
+existing executable path is kept as one argument even when it contains spaces,
+while other values such as `CARGO='cargo +stable'` are split into a command and
+its arguments so the toolchain selector reaches `cargo fetch`, `cargo metadata`
+and `cargo binstall`. The default destination is `target/pg_worker`; overriding
+`PG_WORKER_PATH` with a different filename copies the verified worker to that
+exact path. These scripts are internal to this build; callers use
+`make prepare-pg-worker` rather than invoking them directly. Run
+`make test-prepare-pg-worker` to exercise success, reuse, stale or
+non-executable destination replacement, tampered or missing archive worker
+reinstall, version mismatch, custom worker filename, coordinated concurrent
+preparations held at the release lock, a signal during installation, metadata
+failure and failed-download paths with fake tooling.
 
 For the focused PostgreSQL integration test, run:
 

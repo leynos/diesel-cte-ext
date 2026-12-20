@@ -338,15 +338,16 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `scripts/resolve_pgtestkit_version.sh` and `scripts/prepare_pg_worker.sh` now
   keep an existing executable path as one argument (preserving spaces) and
   split other values into a command and arguments, matching the removed setup
-  helper. Contract cases verify the selector reaches `cargo metadata` and
-  `cargo binstall`, and that a spaced executable path stays one argument. The
-  worker test fakes moved into `tests/prepare_pg_worker_makefile_doubles.sh`,
-  leaving fixtures and assertions in `_support.sh`; a forced `flock` failure
-  case verifies a non-zero exit, the release-lock diagnostic and no install or
-  publication. The mutation workflow's separate single-version check and
-  ephemeral PATH install are documented in the workflow, ADR 0005, the
-  assessment and the developers' guide, including how those guarantees differ
-  from `make prepare-pg-worker`.
+  helper. The `fetch-locked` prerequisite also keeps an existing spaced
+  executable path intact, and the spaced-path contract case now runs through
+  `make prepare-pg-worker`. Contract cases verify the selector reaches
+  `cargo metadata` and `cargo binstall`. The worker test fakes moved into
+  `tests/prepare_pg_worker_makefile_doubles.sh`, leaving fixtures and
+  assertions in `_support.sh`; a forced `flock` failure case verifies a
+  non-zero exit, the release-lock diagnostic and no install or publication. The
+  mutation workflow's separate single-version check and ephemeral PATH install
+  are documented in the workflow, ADR 0005, the assessment and the developers'
+  guide, including how those guarantees differ from `make prepare-pg-worker`.
 
 ## Surprises & discoveries
 

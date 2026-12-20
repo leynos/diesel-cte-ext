@@ -352,14 +352,14 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
 (`origin/main`), excluding the generated vendored guides and lockfiles:
 
 - Tracked code, test and build changes (excluding Markdown, both lockfiles
-  and the two benchmark records) added 1953 lines and removed 1124 lines across
-  27 files. Representative changes: `Makefile` -30 net (22 added, 52 removed);
+  and the two benchmark records) added 1948 lines and removed 1125 lines across
+  27 files. Representative changes: `Makefile` -25 net (28 added, 53 removed);
   `scripts/resolve_pgtestkit_version.sh` (64 lines, version query) and
   `scripts/prepare_pg_worker.sh` (115 lines, installation and publication);
   `tests/prepare_pg_worker_makefile.sh` with its sourced support, doubles and
-  case files +649 net (927 added, 278 removed; split into a 50-line entry, a
-  110-line fixture/assertion support script, a 242-line fake-tool doubles
-  script, a 329-line case script and a 199-line failure-case script to respect
+  case files +638 net (916 added, 278 removed; split into a 50-line entry, a
+  110-line fixture/assertion support script, a 241-line fake-tool doubles
+  script, a 319-line case script and a 199-line failure-case script to respect
   the 400-line code-file limit); `postgres_lane_test.py` +168 lines;
   `mutation_testing_test.py` +110 net (126 added, 16 removed, including
   executable `setup-commands` tests); `tests/postgres_recursive.rs` with its

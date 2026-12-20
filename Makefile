@@ -82,7 +82,12 @@ clean: ## Remove build artifacts
 	$(CARGO) clean
 
 fetch-locked: ## Fetch the locked dependencies once, before anything builds
-	$(CARGO) fetch --locked --target "$${CARGO_BUILD_TARGET:-host-tuple}"
+	@set -eu; \
+	if [ -x "$(CARGO)" ]; then \
+		"$(CARGO)" fetch --locked --target "$${CARGO_BUILD_TARGET:-host-tuple}"; \
+	else \
+		$(CARGO) fetch --locked --target "$${CARGO_BUILD_TARGET:-host-tuple}"; \
+	fi
 
 prepare-nested-builds: fetch-locked ## Pay for trybuild's nested builds before the timed run
 	# Build the test binaries under the run's own flags, then run the trybuild
