@@ -348,6 +348,21 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   mutation workflow's separate single-version check and ephemeral PATH install
   are documented in the workflow, ADR 0005, the assessment and the developers'
   guide, including how those guarantees differ from `make prepare-pg-worker`.
+- [x] (2026-12-20) Completed verification on `9792c84`. CI run `50567455182`
+  passed all jobs (`postgres-tests` 19 tests, `feature-isolation` 16 tests,
+  `build-test` including 50 workflow-contract tests, `msrv`). Local `make test`
+  passed all targets with 19 PostgreSQL tests in 4.10 s, 29 unit tests, 91
+  build-standard contract tests, 1 search property test, 4 `sqlite_recursive`
+  tests, 4 `sqlite_statement_cache` tests, 2 trybuild tests and 3 example
+  tests. A manual `workflow_dispatch` of `mutation-testing.yml` (run
+  `50568668053`, GitHub-hosted Ubuntu 26.04.1 LTS, runner image `ubuntu-26.04`)
+  succeeded across detect, all six mutant shards and summarize: the setup
+  commands installed `pgtestkit` 0.9.0 and `pg_worker` into
+  `/home/runner/.cargo/bin`, every shard's unmutated baseline passed including
+  all 19 PostgreSQL tests (15.00 s in shard 3), and cargo-mutants reported 55
+  mutants across the shards (9 caught, 46 unviable, 0 missed or timed out). The
+  missing `GITHUB_TOKEN` on caller setup and test steps (#776) did not cause a
+  rate-limit failure in this run; the risk remains upstream.
 
 ## Surprises & discoveries
 
@@ -573,11 +588,13 @@ the single cold runs do not isolate library overhead. Retained limitations:
 mutation runner selector requested from shared-actions (issue #774; the default
 19.0.0 archive runs on Ubuntu 26.04 in the container check), shared-actions
 issue #776 for the mutation workflow's missing `GITHUB_TOKEN` on caller setup
-and test steps, root-mode execution unverified as a normal host user, and the
-mutation workflow not yet run on GitHub-hosted Ubuntu 26.04. The CI
-`postgres-tests` job passed 11 tests in 15.91 s on `ubuntu-24.04` in run
-`50209873509` and 11 tests in 17.70 s in run `50219721702`; the second run
-follows the `GITHUB_TOKEN` remedy for the HTTP 403 rate limit observed in run
-`50218666225`. One pre-existing workflow contract test fails on this host
-because the host-wide compile wrapper rejects `CARGO_INCREMENTAL=1`; it is
-unrelated to this change.
+and test steps, root-mode execution unverified as a normal host user, and a
+GitHub-hosted Ubuntu 26.04 mutation workflow dispatch (run `50568668053`) that
+passed all six shards and their PostgreSQL-inclusive baselines with 55 mutants
+(9 caught, 46 unviable, 0 missed), while the missing-token rate-limit risk
+remains. The CI `postgres-tests` job passed 11 tests in 15.91 s on
+`ubuntu-24.04` in run `50209873509` and 11 tests in 17.70 s in run
+`50219721702`; the second run follows the `GITHUB_TOKEN` remedy for the HTTP
+403 rate limit observed in run `50218666225`. One pre-existing workflow
+contract test fails on this host because the host-wide compile wrapper rejects
+`CARGO_INCREMENTAL=1`; it is unrelated to this change.

@@ -244,11 +244,22 @@ Locally verified on 2026-12-17 and 2026-12-18:
   11 tests in 17.96 s (job from 07:22:41 to 07:25:22 UTC, about 2 minutes 41
   seconds), `msrv` passed, and `build-test` including coverage and workflow
   contracts passed.
+- Revalidated the review-repair state on 2026-12-20: CI run `50567455182` on
+  `9792c84` passed all jobs (`postgres-tests` 19 tests, `feature-isolation` 16
+  tests, `build-test` including 50 workflow-contract tests, `msrv`); local
+  `make test` on `9792c84` passed all targets with 19 PostgreSQL tests in 4.10
+  s, 29 unit tests, 91 build-standard contract tests, 1 search property test, 4
+  `sqlite_recursive` tests, 4 `sqlite_statement_cache` tests, 2 trybuild tests
+  and 3 example tests. A manual dispatch of the mutation workflow (run
+  `50568668053`) at `9792c84` passed on GitHub-hosted Ubuntu 26.04.1 LTS: the
+  setup commands installed `pgtestkit` 0.9.0 and `pg_worker` with
+  `cargo binstall`, all six shards' unmutated baselines passed including all 19
+  PostgreSQL tests (15.00 s in shard 3), and cargo-mutants ran 55 mutants (9
+  caught, 46 unviable, 0 missed or timed out).
 
 Unverified: root-to-`nobody` execution on the host as a normal user (`sudo`
 requires a password; covered only by the container check above) and the
-mutation workflow on GitHub-hosted Ubuntu 26.04 (container evidence shows the
-default archive is compatible; its reusable workflow does not pass
-`GITHUB_TOKEN` to caller setup or test steps (shared-actions issue
-[#776](https://github.com/leynos/shared-actions/issues/776)), so an archive
-download there may hit the same rate limit).
+mutation workflow's behaviour when an archive download hits the unauthenticated
+shared-runner rate limit (shared-actions issue
+[#776](https://github.com/leynos/shared-actions/issues/776)); run `50568668053`
+completed the setup commands and PostgreSQL tests without hitting it.

@@ -381,12 +381,13 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   workspace lockfile. The feature-isolation fixtures now use `pgtestkit` 0.9.0
   and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
 - Repository-owned Markdown documentation outside the vendored guides (this
-  postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
-  `CHANGELOG.md` and `README.md`) added 1670 lines and removed 818 (the large
-  removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
-  lines; the two feature-isolation migration guides and PR #249's completed
-  ExecPlan are excluded from this PR's diff because they arrived on `main`).
-  The two committed benchmark records add 56 lines.
+  postmortem, the ExecPlan, ADR 0005, the assessment, the developer and users'
+  guides, `AGENTS.md`, `CHANGELOG.md` and `README.md`) added 1711 lines and
+  removed 818 (the large removal is the superseded
+  `docs/pg-embed-setup-unpriv-users-guide.md`, 701 lines; the two
+  feature-isolation migration guides and PR #249's completed ExecPlan are
+  excluded from this PR's diff because they arrived on `main`). The two
+  committed benchmark records add 56 lines.
 - Root `Cargo.lock` grew from 457 to 470 packages (+13). It removed 5 package
   names (`home`, `pg-embed-setup-unpriv`, `serde_yaml`, `target-triple`,
   `unsafe-libyaml`) and added 26, including `pgtestkit`, `ortho_config` 0.12's
@@ -428,12 +429,15 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   passes `GITHUB_TOKEN` to the test step; its passing runs on commits `93157b1`
   (11 tests, 15.91 s), `17664a3` (11 tests, 17.70 s), `b4cf302` (11 tests,
   19.96 s), `1ed3432` (11 tests, 19.71 s), and `809361a` (11 tests, 17.96 s)
-  are the evidence; the mutation workflow has not been run on GitHub-hosted
-  Ubuntu 26.04 and its reusable workflow does not pass `GITHUB_TOKEN` to caller
-  setup or test steps
+  are the evidence; a manual dispatch of the mutation workflow at head
+  `9792c84` (run `50568668053`) passed on GitHub-hosted Ubuntu 26.04.1 LTS: the
+  setup commands installed `pgtestkit` 0.9.0 and `pg_worker`, all six shards'
+  unmutated baselines passed including the 19 PostgreSQL tests, and 55 mutants
+  ran (9 caught, 46 unviable, 0 missed). Its reusable workflow still does not
+  pass `GITHUB_TOKEN` to caller setup or test steps
   ([shared-actions#776](https://github.com/leynos/shared-actions/issues/776)),
-  so mutation runs that download a PostgreSQL archive may hit the same rate
-  limit.
+  so archive downloads there remain exposed to the shared-runner rate-limit
+  risk; this run did not hit it.
 
 ## Upstream recommendations
 
@@ -474,11 +478,13 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
    leaves `libxml2.so.2` and `libgssapi_krb5.so.2` unresolved there; the
    current default 19.0.0 archive (and 18.6.1) bundles both libraries and
    passes the preflight, so the mutation baseline is not blocked at the current
-   default. Affected boundary: reusable workflow runner selection. Example: a
-   caller pinning `PG_VERSION_REQ==17.11.0` cannot select `ubuntu-24.04` for
-   mutation runs. Impact: low for callers on the default archive, medium for
-   callers pinning older archives. Direction: add a `runs-on` input (default
-   `ubuntu-latest`) so callers can select `ubuntu-24.04`.
+   default. A dispatched run at `9792c84` (run `50568668053`) passed all six
+   shards' baselines on GitHub-hosted Ubuntu 26.04.1 LTS. Affected boundary:
+   reusable workflow runner selection. Example: a caller pinning
+   `PG_VERSION_REQ==17.11.0` cannot select `ubuntu-24.04` for mutation runs.
+   Impact: low for callers on the default archive, medium for callers pinning
+   older archives. Direction: add a `runs-on` input (default `ubuntu-latest`)
+   so callers can select `ubuntu-24.04`.
 5. **Ubuntu 26.04 known-gap wording** —
    [pg-embed-setup-unpriv#534](https://github.com/leynos/pg-embed-setup-unpriv/issues/534).
    Observed: the users' guide's "Known gap: Ubuntu 26.04" and supported-host
@@ -498,12 +504,14 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
    sets `GITHUB_TOKEN` only for the cargo-mutants install step; "Run setup
    commands" and "Run mutation testing" receive no token, so caller
    `cargo binstall` and test-time GitHub release lookups can hit the same
-   unauthenticated HTTP 403 seen in CI run `50218666225`. Affected boundary:
-   reusable workflow step environment. Reproduction: a caller whose
-   `setup-commands` uses `cargo binstall --strategies crate-meta-data` or whose
-   tests list GitHub releases. Impact: medium; mutation runs can fail before
-   testing mutants. Direction: expose `GITHUB_TOKEN: ${{ github.token }}` to
-   those steps under the existing `contents: read` permission.
+   unauthenticated HTTP 403 seen in CI run `50218666225`; a manual dispatch at
+   `9792c84` (run `50568668053`) succeeded without a token, so the failure is
+   rate-limit dependent rather than deterministic. Affected boundary: reusable
+   workflow step environment. Reproduction: a caller whose `setup-commands` uses
+   `cargo binstall --strategies crate-meta-data` or whose tests list GitHub
+   releases. Impact: medium; mutation runs can fail before testing mutants.
+   Direction: expose `GITHUB_TOKEN: ${{ github.token }}` to those steps under
+   the existing `contents: read` permission.
 
 Related existing upstream reports that informed the evaluation: async database
 helpers (#515), shared-cluster nextest investigation (#517), transient retry
