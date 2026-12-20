@@ -4,8 +4,9 @@
 # Exercises cache install and reuse, stale, tampered, missing and
 # non-executable workers, custom `PG_WORKER_PATH` names, serialized concurrent
 # preparations, signal interruption and failure paths against fake `cargo`,
-# `jq` and `flock` binaries in a scratch directory. Fixtures and cases live in
-# sibling sourced files so each file stays within the repository line limit.
+# `jq`, `flock` and `sha256sum` binaries in a scratch directory. Fixtures and
+# cases live in sibling sourced files so each file stays within the repository
+# line limit.
 # Invoked by `make test-prepare-pg-worker`.
 set -euo pipefail
 
@@ -15,6 +16,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$script_dir/prepare_pg_worker_makefile_support.sh"
 # shellcheck source=tests/prepare_pg_worker_makefile_cases.sh
 source "$script_dir/prepare_pg_worker_makefile_cases.sh"
+# shellcheck source=tests/prepare_pg_worker_makefile_failure_cases.sh
+source "$script_dir/prepare_pg_worker_makefile_failure_cases.sh"
 
 assert_default_install_uses_locked_version
 assert_multiple_root_versions_stop_before_binstall
@@ -36,5 +39,7 @@ assert_fetch_target_and_failed_fetch
 assert_empty_version_stops_before_binstall
 assert_bad_jq_lookup_stops_before_binstall
 assert_failed_binstall_stops
+assert_existing_worker_checksum_failure_stops_before_reinstall
+assert_installed_worker_checksum_failure_stops_before_stamp
 assert_post_install_version_mismatch_fails
 assert_missing_worker_fails

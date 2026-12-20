@@ -351,20 +351,23 @@ The adoption branch merged `main` after PR #249 (feature-isolation gate)
 landed; the figures below measure the combined adoption diff against `1f094d6`
 (`origin/main`), excluding the generated vendored guides and lockfiles:
 
-- Tracked code, test and build changes (excluding Markdown and both
-  lockfiles) added 1518 lines and removed 1114 lines across 23 files.
-  Representative changes: `Makefile` +50 net (101 added, 51 removed);
+- Tracked code, test and build changes (excluding Markdown, both lockfiles
+  and the two benchmark records) added 1819 lines and removed 1124 lines across
+  26 files. Representative changes: `Makefile` -30 net (22 added, 52 removed);
+  `scripts/resolve_pgtestkit_version.sh` (50 lines, version query) and
+  `scripts/prepare_pg_worker.sh` (101 lines, installation and publication);
   `tests/prepare_pg_worker_makefile.sh` with its sourced support and case files
-  +461 net (739 added, 278 removed; split into a 40-line entry script, a
-  305-line fixture/support script and a 397-line case script to respect the
-  400-line code-file limit); the new `postgres_lane_test.py` +143 lines;
-  `tests/postgres_recursive.rs` with its two support modules added 398 lines
-  and removed 249 (net +149; split into 262-, 254- and 129-line modules, with
-  two fixed timezone anchors and eight `rstest` cases over non-UTC defaults);
-  `feature_isolation_job_test.py` +33 net (35 added, 2 removed); `ci.yml` +42
-  net (59 added, 17 removed, covering both the `postgres-tests` job and the
-  migrated `feature-isolation` job); `feature_isolation` fixture manifests and
-  sources 4 added / 4 removed.
+  +552 net (830 added, 278 removed; split into a 45-line entry, a 332-line
+  support, a 283-line case and a 173-line failure-case script to respect the
+  400-line code-file limit); `postgres_lane_test.py` +168 lines;
+  `mutation_testing_test.py` +110 net (126 added, 16 removed, including
+  executable `setup-commands` tests); `tests/postgres_recursive.rs` with its
+  two support modules added 398 lines and removed 249 (net +149; split into
+  262-, 254- and 129-line modules, with two fixed timezone anchors and eight
+  `rstest` cases over non-UTC defaults); `feature_isolation_job_test.py` +33
+  net (35 added, 2 removed); `ci.yml` +42 net (59 added, 17 removed, covering
+  both the `postgres-tests` job and the migrated `feature-isolation` job);
+  `feature_isolation` fixture manifests and sources 4 added / 4 removed.
 - Retired with the merge: the old harness workarounds carried by PR #249,
   namely `scripts/prepare_embedded_postgres.sh`,
   `scripts/restore_postgres_timezone_aliases.py`,
@@ -376,7 +379,7 @@ landed; the figures below measure the combined adoption diff against `1f094d6`
   and the shared `PG_WORKER_PATH`/`PG_EMBED_ROOT` settings.
 - Repository-owned Markdown documentation outside the vendored guides (this
   postmortem, the ExecPlan, ADR 0005, the assessment, `AGENTS.md`,
-  `CHANGELOG.md` and `README.md`) added 1611 lines and removed 818 (the large
+  `CHANGELOG.md` and `README.md`) added 1642 lines and removed 818 (the large
   removal is the superseded `docs/pg-embed-setup-unpriv-users-guide.md`, 701
   lines; the two feature-isolation migration guides and PR #249's completed
   ExecPlan are excluded from this PR's diff because they arrived on `main`).

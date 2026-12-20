@@ -60,6 +60,9 @@ PG_WORKER_PATH ?= $(CURDIR)/target/pg_worker
 # slots beneath it, sweeps dead slots, and isolates concurrent test processes.
 PG_EMBED_ROOT ?= $(CURDIR)/target/pg-embed
 FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
+# Location of repository helper scripts independent of a caller-overridden
+# CURDIR (the worker contract tests point CURDIR at a scratch workspace).
+MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
 # The development build standard (concordat rule `rust-build-defaults`):
 # the mold linker on Linux. The pin is stable, so the nightly-only parallel
@@ -106,91 +109,8 @@ test-feature-isolation: prepare-feature-isolation ## Prove backend and async fea
 
 prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
 	@set -eu; \
-	root_versions="$$( \
-		$(CARGO) metadata --format-version 1 --locked | \
-		jq -r '.packages[] | select(.name == "pgtestkit") | .version' \
-	)"; \
-	if [ -z "$$root_versions" ]; then \
-		printf 'pgtestkit version not found in locked workspace metadata\n' >&2; \
-		exit 1; \
-	fi; \
-	root_version_list="$$(printf '%s' "$$root_versions" | tr '\n' ' ')"; \
-	root_version_list="$${root_version_list% }"; \
-	case "$$root_version_list" in \
-		*" "*) printf 'multiple pgtestkit versions in locked workspace metadata: %s\n' "$$root_version_list" >&2; \
-			exit 1 ;; \
-	esac; \
-	version="$$root_version_list"; \
-	fixture_lock="$(dir $(FEATURE_ISOLATION_MANIFEST))Cargo.lock"; \
-	fixture_versions="$$(sed -n '/^name = "pgtestkit"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' "$$fixture_lock")"; \
-	if [ -z "$$fixture_versions" ]; then \
-		printf 'pgtestkit version not found in fixture lockfile %s\n' "$$fixture_lock" >&2; \
-		exit 1; \
-	fi; \
-	fixture_version_list="$$(printf '%s' "$$fixture_versions" | tr '\n' ' ')"; \
-	fixture_version_list="$${fixture_version_list% }"; \
-	if [ "$$fixture_version_list" != "$$version" ]; then \
-		printf 'pgtestkit version mismatch: root %s, fixture lockfile %s (%s)\n' "$$version" "$$fixture_version_list" "$$fixture_lock" >&2; \
-		exit 1; \
-	fi; \
-	mkdir -p "$(CURDIR)/target"; \
-	lock="$(CURDIR)/target/.pgtestkit-$$version.lock"; \
-	exec 9>"$$lock"; \
-	if ! flock -w 900 9; then \
-		printf 'timed out waiting for pgtestkit release lock %s\n' "$$lock" >&2; \
-		exit 1; \
-	fi; \
-	release_dir="$(CURDIR)/target/pgtestkit-$$version"; \
-	testkit="$$release_dir/pgtestkit"; \
-	worker="$$release_dir/pg_worker"; \
-	stamp="$$release_dir/.install-stamp"; \
-	tmp=""; \
-	trap 'if [ -n "$$tmp" ]; then rm -f "$$tmp"; fi' EXIT; \
-	trap 'exit 129' HUP; \
-	trap 'exit 130' INT; \
-	trap 'exit 143' TERM; \
-	needs_install=0; \
-	if [ ! -x "$$testkit" ] || [ ! -x "$$worker" ]; then \
-		needs_install=1; \
-	fi; \
-	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)"; \
-	if [ "$$installed" != "pgtestkit $$version" ]; then \
-		needs_install=1; \
-	fi; \
-	digest=""; \
-	if [ -x "$$worker" ]; then \
-		digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
-	fi; \
-	if [ -z "$$digest" ] || [ ! -f "$$stamp" ] || \
-		[ "$$(cat "$$stamp")" != "pgtestkit $$version $$digest" ]; then \
-		needs_install=1; \
-	fi; \
-	if [ "$$needs_install" = 1 ]; then \
-		rm -rf "$$release_dir"; \
-		$(CARGO) binstall --no-confirm --install-path "$$release_dir" --strategies crate-meta-data "pgtestkit@=$$version"; \
-	fi; \
-	installed="$$(if [ -x "$$testkit" ]; then "$$testkit" --version 2>/dev/null || true; fi)"; \
-	if [ "$$installed" != "pgtestkit $$version" ]; then \
-		printf 'pgtestkit version mismatch: expected pgtestkit %s, found %s\n' "$$version" "$$installed" >&2; \
-		exit 1; \
-	fi; \
-	if [ ! -x "$$worker" ]; then \
-		printf 'pg_worker was not installed in the pgtestkit archive at %s\n' "$$worker" >&2; \
-		exit 1; \
-	fi; \
-	digest="$$(sha256sum "$$worker" | cut -d ' ' -f 1)"; \
-	tmp="$$release_dir/.install-stamp.tmp.$$$$"; \
-	printf 'pgtestkit %s %s\n' "$$version" "$$digest" > "$$tmp"; \
-	mv -f "$$tmp" "$$stamp"; \
-	tmp=""; \
-	output="$(PG_WORKER_PATH)"; \
-	mkdir -p "$$(dirname "$$output")"; \
-	if [ ! -x "$$output" ] || ! cmp -s "$$worker" "$$output"; then \
-		tmp="$$(mktemp "$$(dirname "$$output")/.pg_worker.XXXXXX")"; \
-		install -m 0755 "$$worker" "$$tmp"; \
-		mv -f "$$tmp" "$$output"; \
-		tmp=""; \
-	fi
+		version="$$(CARGO="$(CARGO)" bash "$(MAKEFILE_DIR)scripts/resolve_pgtestkit_version.sh" "$(dir $(FEATURE_ISOLATION_MANIFEST))Cargo.lock")"; \
+		CARGO="$(CARGO)" bash "$(MAKEFILE_DIR)scripts/prepare_pg_worker.sh" "$$version" "$(CURDIR)" "$(PG_WORKER_PATH)"
 
 test-prepare-pg-worker: ## Test pg_worker release installation and version checks
 	bash tests/prepare_pg_worker_makefile.sh

@@ -316,6 +316,22 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   worker contract tests now evaluates the real query against configurable
   metadata JSON, a new contract case supplies two root versions, and the
   workflow contract test pins the new `setup-commands` text.
+- [x] (2026-12-19) Addressed the `d80ac87` assessments and the fresh local
+  CodeRabbit CLI findings. The postmortem heading is now "Not established as
+  library overhead", the ExecPlan cold-time conclusion preserves uncertainty,
+  and the fixture import note records that the documented `pgtestkit::fixtures`
+  path was adopted while `test_support::shared_cluster_handle` remains
+  available. `prepare-pg-worker` is split into separate query and installation
+  units (`scripts/resolve_pgtestkit_version.sh` and
+  `scripts/prepare_pg_worker.sh`) so the recipe is orchestration only; checksum
+  failures now stop before reinstall or stamp publication, the mismatched
+  archive case seeds a matching install stamp, and the mutation workflow's
+  `setup-commands` snippet has an executable contract test for success,
+  missing, multiple and mismatched versions. The PostgreSQL lane contract
+  rejects non-executing invocation strings. The mutation workflow's missing
+  `GITHUB_TOKEN` on caller setup and test steps remains the documented
+  shared-actions issue #776 blocker because the pinned reusable workflow takes
+  no secret input and runs those steps itself.
 
 ## Surprises & discoveries
 

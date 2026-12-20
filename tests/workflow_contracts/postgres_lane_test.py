@@ -53,17 +53,42 @@ def _named_step(job: dict[str, Any], name: str) -> dict[str, Any]:
     return matching[0]
 
 
+def _runs_make_postgres_test(commands: list[str]) -> bool:
+    """Return whether *commands* contain an exact `make test-postgres` line."""
+    return any(
+        line.strip() == "make test-postgres"
+        for command in commands
+        for line in command.splitlines()
+    )
+
+
 def test_lane_runs_postgres_tests_outside_coverage() -> None:
     """The job invokes the dedicated Make target and never generate-coverage."""
     job = _postgres_job()
     commands = [str(step["run"]) for step in _steps(job) if "run" in step]
-    assert any("make test-postgres" in command for command in commands), (
+    assert _runs_make_postgres_test(commands), (
         f"postgres-tests must run `make test-postgres`, got {commands!r}"
     )
     uses = [step.get("uses") for step in _steps(job)]
     assert not any(
         isinstance(action, str) and "generate-coverage@" in action for action in uses
     ), "postgres-tests must not run under the coverage action, which sets cfg(coverage)"
+
+
+def test_postgres_command_check_rejects_non_executing_commands() -> None:
+    """Substring, dry-run and commented invocations must not satisfy the lane."""
+    assert _runs_make_postgres_test(["make test-postgres"]), (
+        "the exact make test-postgres command must satisfy the lane predicate"
+    )
+    rejected = [
+        "make test-postgres --dry-run",
+        "echo make test-postgres",
+        "true # make test-postgres",
+    ]
+    for command in rejected:
+        assert not _runs_make_postgres_test([command]), (
+            f"command {command!r} must not satisfy the lane predicate"
+        )
 
 
 def test_lane_prepares_the_worker_with_a_read_only_token() -> None:

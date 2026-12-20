@@ -71,7 +71,9 @@ that same version, serializes cache preparation with an exclusive lock, caches
 that release archive in `target/pgtestkit-<version>` with `cargo binstall`, and
 checks the sibling `pgtestkit --version` and a worker digest stamp before
 atomically installing the archive's `pg_worker` to `PG_WORKER_PATH` (default
-`target/pg_worker`, or a custom filename when overridden). `make test` and
+`target/pg_worker`, or a custom filename when overridden). The target delegates
+version resolution to `scripts/resolve_pgtestkit_version.sh` and installation
+and publication to `scripts/prepare_pg_worker.sh`. `make test` and
 `make test-postgres` export `PG_EMBEDDED_WORKER` and
 `PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests` pull-request job runs
 `make test-postgres` on `ubuntu-24.04`. The mutation testing workflow applies

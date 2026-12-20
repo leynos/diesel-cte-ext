@@ -344,8 +344,10 @@ offline against `target/feature-isolation` after the fetch, and the standard
 
 `pgtestkit` 0.9.0 extracts the PostgreSQL archive through `postgresql_archive`
 0.22, which honours hard-link members, so the `UTC` and `Etc/UTC` timezone
-aliases are present in a fresh runtime and Diesel's `SET TIME ZONE 'UTC'`
-succeeds without a local alias-repair step. The former setup-only runtime
+aliases are present in a fresh binary cache and Diesel's `SET TIME ZONE 'UTC'`
+succeeds without a local alias-repair step. A binary cache entry filled by an
+older extractor can still lack the aliases; remove that cache entry before
+retrying, as the vendored users' guide advises. The former setup-only runtime
 helper and timezone-alias repair workaround were retired when the fixtures
 moved to `pgtestkit`; they are no longer part of the gate.
 
@@ -459,13 +461,16 @@ holds the build shape (features, profile, target); `TEST_FLAGS` only selects
 tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
-The `prepare-pg-worker` recipe requires a single `pgtestkit` version from
-`cargo metadata --locked`, rejects missing or multiple root versions, checks
-that every `pgtestkit` entry in the separate
-`tests/feature_isolation/Cargo.lock` resolves that same version, takes an
-exclusive `flock` on `target/.pgtestkit-<version>.lock` so concurrent
-preparations serialize, then reuses
-`target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
+The `prepare-pg-worker` recipe is an orchestration wrapper around two
+repository-internal scripts with explicit inputs and outputs. The query unit,
+`scripts/resolve_pgtestkit_version.sh`, requires a single `pgtestkit` version
+from `cargo metadata --locked`, rejects missing or multiple root versions,
+checks that every `pgtestkit` entry in the separate
+`tests/feature_isolation/Cargo.lock` resolves that same version, and prints
+that version. The installation unit, `scripts/prepare_pg_worker.sh`, takes the
+version, workspace root and output path; it takes an exclusive `flock` on
+`target/.pgtestkit-<version>.lock` so concurrent preparations serialize, then
+reuses `target/pgtestkit-<version>/{pgtestkit,pg_worker}` only when the sibling
 `pgtestkit --version` reports that exact version and the worker digest matches
 the install stamp written after a verified archive install. Otherwise it
 removes that versioned directory and installs the release archive with:
@@ -478,16 +483,17 @@ cargo binstall --no-confirm --install-path "target/pgtestkit-<version>" \
 After verification it writes the stamp atomically, fails when the version is
 wrong or `pg_worker` is absent from the archive, and installs the archive
 worker atomically to `PG_WORKER_PATH` unless the destination is executable and
-already has identical contents. The recipe removes a temporary file on `EXIT`
-and exits non-zero on `HUP`, `INT` or `TERM`, so a signal during
+already has identical contents. The installation script removes a temporary
+file on `EXIT` and exits non-zero on `HUP`, `INT` or `TERM`, so a signal during
 `cargo binstall` stops before verification or publication. The default
 destination is `target/pg_worker`; overriding `PG_WORKER_PATH` with a different
-filename copies the verified worker to that exact path. Run
-`make test-prepare-pg-worker` to exercise success, reuse, stale or
-non-executable destination replacement, tampered or missing archive worker
-reinstall, version mismatch, custom worker filename, coordinated concurrent
-preparations held at the release lock, a signal during installation, metadata
-failure and failed-download paths with fake tooling.
+filename copies the verified worker to that exact path. These scripts are
+internal to this build; callers use `make prepare-pg-worker` rather than
+invoking them directly. Run `make test-prepare-pg-worker` to exercise success,
+reuse, stale or non-executable destination replacement, tampered or missing
+archive worker reinstall, version mismatch, custom worker filename, coordinated
+concurrent preparations held at the release lock, a signal during installation,
+metadata failure and failed-download paths with fake tooling.
 
 For the focused PostgreSQL integration test, run:
 

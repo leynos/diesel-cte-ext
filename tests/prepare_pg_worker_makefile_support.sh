@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Support fixtures for the `prepare-pg-worker` Makefile contract tests.
 #
-# Creates a scratch workspace and fake `cargo`, `jq` and `flock` executables,
-# and provides shared make, log and archive helpers. Sourced by
+# Creates a scratch workspace and fake `cargo`, `jq`, `flock` and `sha256sum`
+# executables, and provides shared make, log and archive helpers. Sourced by
 # `prepare_pg_worker_makefile.sh`; not executed directly.
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,6 +45,7 @@ fi
 : "${PG_WORKER_TEST_BINSTALL_RENDEZVOUS=}"
 : "${PG_WORKER_TEST_BINSTALL_READY_FILE=}"
 : "${PG_WORKER_TEST_BINSTALL_RELEASE_FILE=}"
+: "${PG_WORKER_TEST_FAIL_SHA256SUM=}"
 real_flock="$(command -v flock || true)"
 if [ -z "$real_flock" ]; then
   printf 'flock is required to test the worker release lock\n' >&2
@@ -55,14 +56,20 @@ if [ -z "$real_jq" ]; then
   printf 'jq is required to evaluate the worker metadata lookup\n' >&2
   exit 1
 fi
+real_sha256sum="$(command -v sha256sum || true)"
+if [ -z "$real_sha256sum" ]; then
+  printf 'sha256sum is required to test the worker digest check\n' >&2
+  exit 1
+fi
 export PG_WORKER_TEST_METADATA_JSON PG_WORKER_TEST_JQ_FAIL
 export PG_WORKER_TEST_FAIL_FETCH PG_WORKER_TEST_FAIL_BINSTALL
 export PG_WORKER_TEST_INSTALLED_VERSION PG_WORKER_TEST_NO_WORKER
 export PG_WORKER_TEST_BUILD_TARGET PG_WORKER_TEST_FLOCK_RENDEZVOUS
 export PG_WORKER_TEST_BINSTALL_RENDEZVOUS PG_WORKER_TEST_BINSTALL_READY_FILE
-export PG_WORKER_TEST_BINSTALL_RELEASE_FILE
+export PG_WORKER_TEST_BINSTALL_RELEASE_FILE PG_WORKER_TEST_FAIL_SHA256SUM
 export PG_WORKER_TEST_REAL_FLOCK="$real_flock"
 export PG_WORKER_TEST_REAL_JQ="$real_jq"
+export PG_WORKER_TEST_REAL_SHA256SUM="$real_sha256sum"
 
 cat > "$fake_bin/cargo" << 'EOF'
 #!/usr/bin/env bash
@@ -234,7 +241,19 @@ fi
 exec "$PG_WORKER_TEST_REAL_FLOCK" "$@"
 EOF
 
-chmod 0755 "$fake_bin/cargo" "$fake_bin/jq" "$fake_bin/flock"
+cat > "$fake_bin/sha256sum" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${PG_WORKER_TEST_FAIL_SHA256SUM:-}" = "1" ]; then
+  printf 'forced sha256sum failure\n' >&2
+  exit 71
+fi
+exec "$PG_WORKER_TEST_REAL_SHA256SUM" "$@"
+EOF
+
+chmod 0755 "$fake_bin/cargo" "$fake_bin/jq" "$fake_bin/flock" \
+  "$fake_bin/sha256sum"
 
 run_make() {
   env --default-signal=HUP,INT,TERM \
@@ -294,6 +313,14 @@ EOF
   chmod 0755 "$archive_dir/pgtestkit"
   printf 'existing pg_worker\n' > "$archive_dir/pg_worker"
   chmod 0755 "$archive_dir/pg_worker"
+}
+
+write_install_stamp() {
+  local archive_dir="$1"
+  local version="$2"
+  local digest
+  digest="$(sha256sum "$archive_dir/pg_worker" | cut -d ' ' -f 1)"
+  printf 'pgtestkit %s %s\n' "$version" "$digest" > "$archive_dir/.install-stamp"
 }
 
 write_stale_worker() {
