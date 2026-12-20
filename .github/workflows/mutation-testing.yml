@@ -48,7 +48,16 @@ jobs:
       # the release archive matching the single locked `pgtestkit` version.
       # The archive strategy avoids a silent multi-minute source fallback,
       # the lockfile check rejects missing or multiple versions, and the
-      # version check proves the installed binary matches.
+      # version check proves the installed binary matches. This ephemeral
+      # setup step deliberately keeps its own check and installs onto PATH
+      # instead of calling `make prepare-pg-worker`: the shared workflow runs
+      # `cargo test` directly without exporting `PG_EMBEDDED_WORKER`, and
+      # there is no persistent cache to serialize or repair. The Make target
+      # additionally locks, caches under `target/pgtestkit-<version>`, checks
+      # the worker digest stamp and aligns the feature-isolation fixture
+      # lockfile before publishing `PG_WORKER_PATH`; those guarantees protect
+      # concurrent local preparations and the separate fixture workspace that
+      # the mutation run does not exercise.
       setup-commands: |
         pgtestkit_versions="$(sed -n '/^name = "pgtestkit"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
         test -n "${pgtestkit_versions}"

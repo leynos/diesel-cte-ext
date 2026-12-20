@@ -9,11 +9,25 @@
 # Usage: resolve_pgtestkit_version.sh <fixture-lockfile>
 set -euo pipefail
 
-cargo="${CARGO:-cargo}"
+cargo_override="${CARGO:-cargo}"
+# The Makefile's CARGO may name an executable (possibly with spaces in its
+# path) or a command with a toolchain selector (`cargo +stable`). Treat an
+# existing executable path as the whole command; otherwise split the value into
+# a command and its arguments, as the Makefile did before this script existed.
+if [ -x "$cargo_override" ]; then
+  cargo_command=("$cargo_override")
+else
+  # shellcheck disable=SC2206 # a deliberate word split of a command override
+  cargo_command=($cargo_override)
+fi
+if [ "${#cargo_command[@]}" -eq 0 ]; then
+  printf 'the Cargo command is empty\n' >&2
+  exit 1
+fi
 fixture_lock="${1:?fixture lockfile path is required}"
 
 root_versions="$(
-  "$cargo" metadata --format-version 1 --locked |
+  "${cargo_command[@]}" metadata --format-version 1 --locked |
     jq -r '.packages[] | select(.name == "pgtestkit") | .version'
 )"
 if [ -z "$root_versions" ]; then

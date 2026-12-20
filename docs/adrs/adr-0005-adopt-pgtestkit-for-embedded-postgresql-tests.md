@@ -77,11 +77,12 @@ and publication to `scripts/prepare_pg_worker.sh`. `make test` and
 `make test-postgres` export `PG_EMBEDDED_WORKER` and
 `PG_EMBED_ROOT=target/pg-embed`. The `postgres-tests` pull-request job runs
 `make test-postgres` on `ubuntu-24.04`. The mutation testing workflow applies
-the same single-version `Cargo.lock` check before installing the worker. After
-merging the feature-isolation gate from `main`, the `postgres-sync` and
-`postgres-async` fixtures also use `pgtestkit` 0.9.0 and the same worker and
-derived root; the former setup-only helper and timezone-alias repair workaround
-were removed.
+its own single-version `Cargo.lock` check and ephemeral PATH installation
+instead of the Make target's cache and lock; the developers' guide records the
+differing guarantees and the reasons for the separate step. After merging the
+feature-isolation gate from `main`, the `postgres-sync` and `postgres-async`
+fixtures also use `pgtestkit` 0.9.0 and the same worker and derived root; the
+former setup-only helper and timezone-alias repair workaround were removed.
 
 The upstream users' and v0.9.0 migration guides are vendored from tag `v0.9.0`
 at commit `30f421f5ffa9647fd730bff33cf708223d4b7815`, with provenance in

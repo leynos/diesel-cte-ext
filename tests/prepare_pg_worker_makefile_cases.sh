@@ -86,6 +86,52 @@ assert_multiple_root_versions_stop_before_binstall() {
   test ! -e "$output_path"
 }
 
+assert_cargo_selector_reaches_metadata_and_binstall() {
+  local output_path="$scratch/output/cargo-selector/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  : > "$log_file"
+  run_make CARGO='cargo +stable' PG_WORKER_PATH="$output_path" \
+    prepare-pg-worker >/dev/null
+
+  test -x "$output_path"
+  assert_log_contains "cargo +stable fetch --locked --target host-tuple"
+  assert_log_contains 'cargo +stable metadata --format-version 1 --locked'
+  assert_log_contains "cargo +stable binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
+}
+
+assert_cargo_path_with_spaces_stays_one_argument() {
+  local output_path="$scratch/output/cargo-spaces/pg_worker"
+  local archive_dir spaced_dir version
+  archive_dir="$(release_dir_for 0.9.0)"
+  spaced_dir="$scratch/pg tools"
+  reset_release_cache
+  mkdir -p "$spaced_dir"
+  cp "$fake_bin/cargo" "$spaced_dir/cargo"
+  chmod 0755 "$spaced_dir/cargo"
+
+  : > "$log_file"
+  version="$(env --default-signal=HUP,INT,TERM \
+    PATH="$fake_bin:$PATH" \
+    PG_WORKER_TEST_LOG="$log_file" \
+    CARGO="$spaced_dir/cargo" \
+    bash "$repo_root/scripts/resolve_pgtestkit_version.sh" \
+    "$workspace/tests/feature_isolation/Cargo.lock")"
+  test "$version" = '0.9.0'
+  env --default-signal=HUP,INT,TERM \
+    PATH="$fake_bin:$PATH" \
+    PG_WORKER_TEST_LOG="$log_file" \
+    CARGO="$spaced_dir/cargo" \
+    bash "$repo_root/scripts/prepare_pg_worker.sh" \
+    "$version" "$workspace" "$output_path"
+
+  test -x "$output_path"
+  assert_log_contains 'cargo metadata --format-version 1 --locked'
+  assert_log_contains "cargo binstall --no-confirm --install-path $archive_dir --strategies crate-meta-data pgtestkit@=0.9.0"
+}
+
 assert_existing_matching_install_is_reused() {
   local output_path="$scratch/output/reuse/pg_worker"
   reset_release_cache

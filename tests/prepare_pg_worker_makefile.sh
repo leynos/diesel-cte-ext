@@ -4,9 +4,9 @@
 # Exercises cache install and reuse, stale, tampered, missing and
 # non-executable workers, custom `PG_WORKER_PATH` names, serialized concurrent
 # preparations, signal interruption and failure paths against fake `cargo`,
-# `jq`, `flock` and `sha256sum` binaries in a scratch directory. Fixtures and
-# cases live in sibling sourced files so each file stays within the repository
-# line limit.
+# `jq`, `flock` and `sha256sum` binaries in a scratch directory. Fixtures,
+# assertions, fake tools and cases live in sibling sourced files so each file
+# stays within the repository line limit.
 # Invoked by `make test-prepare-pg-worker`.
 set -euo pipefail
 
@@ -14,12 +14,16 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=tests/prepare_pg_worker_makefile_support.sh
 source "$script_dir/prepare_pg_worker_makefile_support.sh"
+# shellcheck source=tests/prepare_pg_worker_makefile_doubles.sh
+source "$script_dir/prepare_pg_worker_makefile_doubles.sh"
 # shellcheck source=tests/prepare_pg_worker_makefile_cases.sh
 source "$script_dir/prepare_pg_worker_makefile_cases.sh"
 # shellcheck source=tests/prepare_pg_worker_makefile_failure_cases.sh
 source "$script_dir/prepare_pg_worker_makefile_failure_cases.sh"
 
 assert_default_install_uses_locked_version
+assert_cargo_selector_reaches_metadata_and_binstall
+assert_cargo_path_with_spaces_stays_one_argument
 assert_multiple_root_versions_stop_before_binstall
 assert_fixture_lockfile_mismatch_stops_before_fixture_run
 assert_fixture_lockfile_multiple_versions_stop_before_fixture_run
@@ -39,6 +43,7 @@ assert_fetch_target_and_failed_fetch
 assert_empty_version_stops_before_binstall
 assert_bad_jq_lookup_stops_before_binstall
 assert_failed_binstall_stops
+assert_flock_failure_stops_before_binstall
 assert_existing_worker_checksum_failure_stops_before_reinstall
 assert_installed_worker_checksum_failure_stops_before_stamp
 assert_post_install_version_mismatch_fails

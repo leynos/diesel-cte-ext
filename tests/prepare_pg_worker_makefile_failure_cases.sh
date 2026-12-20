@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Failure-path cases for the `prepare-pg-worker` Makefile contract tests.
 #
-# Covers fetch, lockfile metadata, checksum, binstall, post-install version and
-# missing-worker failures. Sourced by `prepare_pg_worker_makefile.sh`; not
-# executed directly.
+# Covers fetch, lockfile metadata, release-lock, checksum, binstall,
+# post-install version and missing-worker failures. Sourced by
+# `prepare_pg_worker_makefile.sh`; not executed directly.
 
 assert_fetch_target_and_failed_fetch() {
   local output_path="$scratch/output/fetch/pg_worker"
@@ -71,6 +71,32 @@ assert_failed_binstall_stops() {
 
   assert_log_contains 'cargo metadata --format-version 1 --locked'
   assert_log_contains 'cargo binstall'
+  test ! -e "$output_path"
+}
+
+assert_flock_failure_stops_before_binstall() {
+  local output_path="$scratch/output/flock-failure/pg_worker"
+  local archive_dir
+  archive_dir="$(release_dir_for 0.9.0)"
+  reset_release_cache
+
+  : > "$log_file"
+  if PG_WORKER_TEST_FAIL_FLOCK=1 \
+    run_make PG_WORKER_PATH="$output_path" prepare-pg-worker \
+    >/dev/null 2>"$stderr_file"; then
+    printf 'expected prepare-pg-worker to fail when flock fails\n' >&2
+    exit 1
+  fi
+
+  if ! grep -F -- \
+    "timed out waiting for pgtestkit release lock $workspace/target/.pgtestkit-0.9.0.lock" \
+    "$stderr_file" >/dev/null; then
+    printf 'expected release-lock diagnostic, got:\n' >&2
+    cat "$stderr_file" >&2
+    exit 1
+  fi
+  assert_log_excludes 'cargo binstall'
+  test ! -e "$archive_dir"
   test ! -e "$output_path"
 }
 

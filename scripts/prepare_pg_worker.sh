@@ -10,7 +10,21 @@
 # Usage: prepare_pg_worker.sh <version> <workspace-root> <pg_worker-output>
 set -euo pipefail
 
-cargo="${CARGO:-cargo}"
+cargo_override="${CARGO:-cargo}"
+# The Makefile's CARGO may name an executable (possibly with spaces in its
+# path) or a command with a toolchain selector (`cargo +stable`). Treat an
+# existing executable path as the whole command; otherwise split the value into
+# a command and its arguments, as the Makefile did before this script existed.
+if [ -x "$cargo_override" ]; then
+  cargo_command=("$cargo_override")
+else
+  # shellcheck disable=SC2206 # a deliberate word split of a command override
+  cargo_command=($cargo_override)
+fi
+if [ "${#cargo_command[@]}" -eq 0 ]; then
+  printf 'the Cargo command is empty\n' >&2
+  exit 1
+fi
 version="${1:?version is required}"
 workspace="${2:?workspace root is required}"
 output_path="${3:?pg_worker output path is required}"
@@ -71,7 +85,7 @@ if [ -z "$digest" ] || [ ! -f "$stamp" ] ||
 fi
 if [ "$needs_install" = 1 ]; then
   rm -rf "$release_dir"
-  "$cargo" binstall --no-confirm --install-path "$release_dir" \
+  "${cargo_command[@]}" binstall --no-confirm --install-path "$release_dir" \
     --strategies crate-meta-data "pgtestkit@=$version"
 fi
 

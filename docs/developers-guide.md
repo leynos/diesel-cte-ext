@@ -136,10 +136,18 @@ The caller currently sets three inputs:
   baseline (`make test` runs with all features enabled), so feature-gated code
   is compiled and exercised against mutants.
 - `setup-commands` — rejects missing or multiple `pgtestkit` versions in
-  `Cargo.lock` and installs the `pg_worker` helper from the release archive
-  matching that single version. Every `pgtestkit` cluster lifecycle launches
-  `pg_worker`, including the unprivileged path mutation runs take, so without
-  the worker the PostgreSQL tests would fail.
+  `Cargo.lock` and installs `pgtestkit` and `pg_worker` from the release
+  archive matching that single version. Every `pgtestkit` cluster lifecycle
+  launches `pg_worker`, including the unprivileged path mutation runs take, so
+  without the worker the PostgreSQL tests would fail. This snippet deliberately
+  uses its own version check and PATH install instead of
+  `make prepare-pg-worker`: the shared reusable workflow runs it on an
+  ephemeral runner and invokes `cargo test` directly without exporting
+  `PG_EMBEDDED_WORKER`, so `pg_worker` must be on `PATH`. It therefore omits
+  the Make target's exclusive lock, versioned cache, digest stamp and
+  fixture-lockfile alignment, which protect concurrent local preparations and
+  the separate feature-isolation workspace; it keeps the single-root-version
+  check and verifies `pgtestkit --version` after installation.
 
 Every other input keeps the shared workflow's default, including `paths`, which
 this repository does not set.
@@ -485,10 +493,14 @@ wrong or `pg_worker` is absent from the archive, and installs the archive
 worker atomically to `PG_WORKER_PATH` unless the destination is executable and
 already has identical contents. The installation script removes a temporary
 file on `EXIT` and exits non-zero on `HUP`, `INT` or `TERM`, so a signal during
-`cargo binstall` stops before verification or publication. The default
-destination is `target/pg_worker`; overriding `PG_WORKER_PATH` with a different
-filename copies the verified worker to that exact path. These scripts are
-internal to this build; callers use `make prepare-pg-worker` rather than
+`cargo binstall` stops before verification or publication. Both scripts accept
+the Makefile's `CARGO` override: an existing executable path is kept as one
+argument even when it contains spaces, while other values such as
+`CARGO='cargo +stable'` are split into a command and its arguments so the
+toolchain selector reaches both `cargo metadata` and `cargo binstall`. The
+default destination is `target/pg_worker`; overriding `PG_WORKER_PATH` with a
+different filename copies the verified worker to that exact path. These scripts
+are internal to this build; callers use `make prepare-pg-worker` rather than
 invoking them directly. Run `make test-prepare-pg-worker` to exercise success,
 reuse, stale or non-executable destination replacement, tampered or missing
 archive worker reinstall, version mismatch, custom worker filename, coordinated

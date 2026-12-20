@@ -332,6 +332,21 @@ are removed where `pgtestkit` 0.9.0 makes them unnecessary.
   `GITHUB_TOKEN` on caller setup and test steps remains the documented
   shared-actions issue #776 blocker because the pinned reusable workflow takes
   no secret input and runs those steps itself.
+- [x] (2026-12-20) Restored the `CARGO` command override contract in the new
+  worker scripts after the `413d63b` assessment found that
+  `CARGO='cargo +stable'` was being executed as one executable name. Both
+  `scripts/resolve_pgtestkit_version.sh` and `scripts/prepare_pg_worker.sh` now
+  keep an existing executable path as one argument (preserving spaces) and
+  split other values into a command and arguments, matching the removed setup
+  helper. Contract cases verify the selector reaches `cargo metadata` and
+  `cargo binstall`, and that a spaced executable path stays one argument. The
+  worker test fakes moved into `tests/prepare_pg_worker_makefile_doubles.sh`,
+  leaving fixtures and assertions in `_support.sh`; a forced `flock` failure
+  case verifies a non-zero exit, the release-lock diagnostic and no install or
+  publication. The mutation workflow's separate single-version check and
+  ephemeral PATH install are documented in the workflow, ADR 0005, the
+  assessment and the developers' guide, including how those guarantees differ
+  from `make prepare-pg-worker`.
 
 ## Surprises & discoveries
 
