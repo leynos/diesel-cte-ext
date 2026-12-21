@@ -81,7 +81,7 @@ class CargoRunner:
             If collection exceeds its byte or time limit, or the command exits
             unsuccessfully. Truncated output is never accepted as success.
         OSError
-            If the log cannot be created or written.
+            If the process cannot start or the log cannot be created or written.
         """
         argv = [*self.command, *args]
         output = run_bounded(ProcessRequest(argv, self.cwd, self.env))

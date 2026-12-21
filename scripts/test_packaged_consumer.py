@@ -50,6 +50,8 @@ def cargo_command(raw: str) -> list[str]:
     ------
     QualificationError
         If the command contains no arguments.
+    ValueError
+        If the command contains malformed shell quoting.
     """
     if Path(raw).is_file():
         return [str(Path(raw).absolute())]
@@ -226,12 +228,16 @@ def main(argv: list[str] | None = None) -> int:
     Returns
     -------
     int
-        Zero when all archive and consumer checks pass, otherwise one.
+        Zero on success or one for a handled qualification failure.
 
     Raises
     ------
     SystemExit
         If argument parsing rejects the command line.
+    ValueError
+        If the Cargo launcher contains malformed shell quoting.
+    OSError
+        If preparing paths or saving failure diagnostics fails.
     """
     args, repo_root, diagnostics, target_dir = qualification_paths(argv)
     summary = ["packaged consumer qualification"]
