@@ -304,5 +304,9 @@ def test_relative_cargo_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.chdir(tmp_path)
     launcher = tmp_path / "custom cargo"
     launcher.touch()
-    assert cargo_command(launcher.name) == [str(launcher)]
-    assert cargo_command("'custom cargo' +stable") == [str(launcher), "+stable"]
+    assert cargo_command(launcher.name) == [str(launcher)], (
+        "spaced launcher must become absolute"
+    )
+    assert cargo_command("'custom cargo' +stable") == [str(launcher), "+stable"], (
+        "quoted launcher must preserve the toolchain argument"
+    )
