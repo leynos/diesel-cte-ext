@@ -94,7 +94,7 @@ def parse_tree(output: str) -> list[PackageVersion]:
     """
     packages: dict[tuple[str, str], set[str]] = {}
     for raw_line in output.splitlines():
-        line = raw_line.lstrip(" │├└─")
+        line = raw_line.lstrip(" │├└─|-`")
         match = re.fullmatch(r"(\S+) v(\S+)(?:\s+\(.*\))?\|(.*)", line)
         if match:
             name, version, flags = match.groups()

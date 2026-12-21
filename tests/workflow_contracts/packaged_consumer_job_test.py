@@ -12,6 +12,8 @@ Run via ``make test-workflow-contracts``.
 from __future__ import annotations
 
 import re
+import shlex
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -85,7 +87,15 @@ def test_makefile_declares_the_packaged_consumer_target() -> None:
     """The target runs the qualification script and is marked phony."""
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
     assert "\ntest-packaged-consumer:" in makefile, "Makefile lacks the target"
-    assert "scripts/test_packaged_consumer.py" in makefile, "script is not wired"
+    result = subprocess.run(
+        ["make", "--no-print-directory", "-n", "test-packaged-consumer", "PYTHON=python3"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )
+    script = str(ROOT / "scripts/test_packaged_consumer.py")
+    assert any(
+        shlex.split(line.split("python3 ", 1)[1])[:1] == [script]
+        for line in result.stdout.splitlines() if "python3 " in line
+    ), result.stdout
     declared = re.findall(r"^\.PHONY:((?:.*\\\n)*.*)$", makefile, re.MULTILINE)
     names = " ".join(declared).replace("\\\n", " ").split()
     assert "test-packaged-consumer" in names, (

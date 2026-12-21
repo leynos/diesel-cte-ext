@@ -48,10 +48,12 @@ from packaged_consumer_checks import (
 def cargo_command(raw: str) -> list[str]:
     """Turn the Cargo override into an argv, preserving a spaced executable path."""
     if Path(raw).is_file():
-        return [raw]
+        return [str(Path(raw).absolute())]
     command = shlex.split(raw)
     if not command:
         raise QualificationError("the Cargo command is empty")
+    if Path(command[0]).is_file():
+        command[0] = str(Path(command[0]).absolute())
     return command
 
 

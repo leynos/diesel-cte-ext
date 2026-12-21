@@ -486,8 +486,8 @@ The packaged-consumer job runs on the repository's pinned `1.99.1` toolchain.
 On Linux its native prerequisites are `pkg-config`, `libsqlite3-dev`, and
 `libpq-dev` for the Diesel backends, `mold` for the development standard's
 linker, and `git`, `bash`, and `python3` for the qualification script. The
-feature-isolation job additionally needs `tzdata` and the pinned embedded
-PostgreSQL runtime installed by `make prepare-embedded-postgres`. The
+feature-isolation job runs `make prepare-pg-worker` to install the matching
+worker. `pgtestkit` provisions the embedded cluster during the tests. The
 packaged-consumer fixture builds run outside the repository, so the Makefile
 passes the composed `RUSTFLAGS` (including `-Clink-arg=-fuse-ld=mold` on Linux)
 explicitly to the script; without that composition they would use the platform

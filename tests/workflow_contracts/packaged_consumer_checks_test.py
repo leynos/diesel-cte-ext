@@ -33,6 +33,8 @@ from packaged_consumer_checks import (  # noqa: E402
     verify_tree,
 )
 
+from test_packaged_consumer import cargo_command  # noqa: E402
+
 SQLITE_CASE = CASES[0]
 BUNDLED_CASE = CASES[1]
 POSTGRES_CASE = CASES[2]
@@ -117,9 +119,9 @@ def test_tree_parser_merges_repeated_packages() -> None:
     """A package repeated by ``cargo tree`` is merged with unioned features."""
     output = (
         "app v0.0.0|\n"
-        "├── diesel v2.4.1|__sqlite-shared,sqlite,std\n"
+        "├── diesel v2.4.1|__sqlite-shared,sqlite\n"
         "└── diesel-cte-ext v0.4.0|sqlite\n"
-        "    └── diesel v2.4.1|__sqlite-shared,sqlite,std (*)\n"
+        "    └── diesel v2.4.1|std (*)\n"
     )
 
     packages = parse_tree(output)
@@ -277,6 +279,7 @@ def test_bounded_keeps_head_and_tail() -> None:
     """Oversized diagnostics are truncated with a marker preserving both ends."""
     result = bounded("a" * 100 + "b" * 100, limit=64)
 
+    assert len(result) == 64 + len("\n... [truncated 136 bytes] ...\n"), result
     assert "truncated" in result, result
     assert result.startswith("a"), result
     assert result.endswith("b"), result
@@ -288,3 +291,18 @@ def test_system_sqlite_rejects_accidental_bundling() -> None:
     packages[-1] = _package("libsqlite3-sys", "0.39.1", "bundled")
     with pytest.raises(QualificationError, match="system SQLite"):
         verify_tree(SQLITE_CASE, packages, "0.4.0")
+
+
+def test_ascii_tree_branches() -> None:
+    """ASCII branches preserve nested and final dependencies."""
+    packages = parse_tree("|-- diesel v2.4.1|sqlite\n|   `-- syn v2.0.0|derive")
+    assert [entry.name for entry in packages] == ["diesel", "syn"], packages
+
+
+def test_relative_cargo_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A spaced launcher path remains usable from the extracted consumer."""
+    monkeypatch.chdir(tmp_path)
+    launcher = tmp_path / "custom cargo"
+    launcher.touch()
+    assert cargo_command(launcher.name) == [str(launcher)]
+    assert cargo_command("'custom cargo' +stable") == [str(launcher), "+stable"]
