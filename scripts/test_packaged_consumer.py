@@ -21,32 +21,36 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import shlex
-import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
 import tomllib
-from dataclasses import dataclass
 from pathlib import Path
 
-from packaged_consumer_checks import (
-    CASES,
-    MAX_LOG_BYTES,
-    CaseSpec,
-    QualificationError,
-    bounded,
-    inspect_archive,
-    parse_tree,
-    render_manifest,
-    verify_tree,
-)
+from packaged_consumer_checks import CASES, QualificationError
+from packaged_consumer_process import ProcessLimits, ProcessRequest, run_bounded
+from packaged_consumer_runner import ConsumerContext, package_candidate, qualify_case
 
 
 def cargo_command(raw: str) -> list[str]:
-    """Turn the Cargo override into an argv, preserving a spaced executable path."""
+    """Parse a Cargo command override into executable arguments.
+
+    Parameters
+    ----------
+    raw : str
+        Executable path or shell-style command with optional arguments.
+
+    Returns
+    -------
+    list[str]
+        Argument vector with an existing relative executable made absolute.
+
+    Raises
+    ------
+    QualificationError
+        If the command contains no arguments.
+    """
     if Path(raw).is_file():
         return [str(Path(raw).absolute())]
     command = shlex.split(raw)
@@ -57,185 +61,18 @@ def cargo_command(raw: str) -> list[str]:
     return command
 
 
-def _log_text(
-    argv: list[str], cwd: Path, result: subprocess.CompletedProcess[str]
-) -> str:
-    """Format a bounded diagnostic record for one command."""
-    return (
-        f"command: {shlex.join(argv)}\n"
-        f"cwd: {cwd}\n"
-        f"status: {result.returncode}\n"
-        f"stdout:\n{result.stdout}\n"
-        f"stderr:\n{result.stderr}\n"
-    )
-
-
-@dataclass(frozen=True)
-class CargoRunner:
-    """Run Cargo within one consumer or package directory and environment."""
-
-    command: list[str]
-    cwd: Path
-    env: dict[str, str]
-
-    def run(
-        self, args: list[str], log_path: Path, label: str
-    ) -> subprocess.CompletedProcess[str]:
-        """Run a command, retain its bounded log, and propagate failure."""
-        argv = [*self.command, *args]
-        result = subprocess.run(
-            argv,
-            cwd=self.cwd,
-            env=self.env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-        )
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        log_path.write_text(
-            bounded(_log_text(argv, self.cwd, result), MAX_LOG_BYTES), encoding="utf-8"
-        )
-        if result.returncode != 0:
-            detail = bounded(f"{result.stdout}\n{result.stderr}", 16 * 1024)
-            raise QualificationError(
-                f"{label} failed with status {result.returncode}; see {log_path}\n{detail}"
-            )
-        return result
-
-
-def package_candidate(
-    repo_root: Path,
-    command: list[str],
-    diagnostics: Path,
-    env: dict[str, str],
-) -> tuple[Path, str, str, str]:
-    """Package the repository candidate and return path, version, name, hash."""
-    manifest = tomllib.loads((repo_root / "Cargo.toml").read_text(encoding="utf-8"))
-    name = manifest["package"]["name"]
-    version = manifest["package"]["version"]
-    archive = repo_root / "target" / "package" / f"{name}-{version}.crate"
-    archive.unlink(missing_ok=True)
-    package_env = dict(env)
-    package_env["CARGO_TARGET_DIR"] = str(repo_root / "target")
-    CargoRunner(command, repo_root, package_env).run(
-        [
-            "package",
-            "--locked",
-            "--no-verify",
-            "--allow-dirty",
-            "--manifest-path",
-            str(repo_root / "Cargo.toml"),
-        ],
-        diagnostics / "package.log",
-        "cargo package",
-    )
-    if not archive.is_file():
-        raise QualificationError(f"cargo package did not create {archive}")
-    manifest_text, digest = inspect_archive(archive, name, version)
-    (diagnostics / "package-sha256.txt").write_text(f"{digest}\n", encoding="utf-8")
-    (diagnostics / "archive-manifest.toml").write_text(manifest_text, encoding="utf-8")
-    return archive, version, name, digest
-
-
-@dataclass(frozen=True)
-class ConsumerContext:
-    """Inputs shared by the independent consumer qualification cases."""
-
-    repo_root: Path
-    archive: Path
-    version: str
-    name: str
-    target_dir: Path
-    diagnostics: Path
-    command: list[str]
-    env: dict[str, str]
-
-
-def materialize_consumer(
-    context: ConsumerContext, case: CaseSpec, work_root: Path
-) -> Path:
-    """Extract the archive beside a fresh, unlocked consumer workspace."""
-    case_dir = work_root / case.name
-    consumer = case_dir / "consumer"
-    artifact_root = case_dir / "artifact"
-    artifact_root.mkdir(parents=True)
-    with tarfile.open(context.archive, "r:gz") as tar:
-        tar.extractall(artifact_root, filter="data")
-    artifact = artifact_root / f"{context.name}-{context.version}"
-    shutil.copytree(
-        context.repo_root / "tests" / "packaged_consumer" / case.name,
-        consumer,
-        ignore=shutil.ignore_patterns("target"),
-    )
-    manifest_path = consumer / "Cargo.toml"
-    manifest_path.write_text(
-        render_manifest(
-            manifest_path.read_text(encoding="utf-8"), artifact, context.version
-        ),
-        encoding="utf-8",
-    )
-    case_diag = context.diagnostics / case.name
-    case_diag.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(manifest_path, case_diag / "Cargo.toml")
-    if (consumer / "Cargo.lock").exists():
-        raise QualificationError(f"{case.name}: fixture must not carry a lockfile")
-
-    return consumer
-
-
-def qualify_case(
-    context: ConsumerContext, case: CaseSpec, work_root: Path
-) -> dict[str, str]:
-    """Qualify one fresh consumer's dependency graph and runtime result."""
-    consumer = materialize_consumer(context, case, work_root)
-    case_diag = context.diagnostics / case.name
-    case_env = dict(context.env)
-    case_env["CARGO_TARGET_DIR"] = str(context.target_dir / case.name)
-    case_env.pop("CARGO_NET_OFFLINE", None)
-    runner = CargoRunner(context.command, consumer, case_env)
-    runner.run(
-        ["generate-lockfile"],
-        case_diag / "generate-lockfile.log",
-        f"{case.name}: cargo generate-lockfile",
-    )
-    shutil.copy2(consumer / "Cargo.lock", case_diag / "Cargo.lock")
-    tree_result = runner.run(
-        ["tree", "--locked", "--edges", "normal", "--format", "{p}|{f}"],
-        case_diag / "tree.log",
-        f"{case.name}: cargo tree",
-    )
-    (case_diag / "normal-tree.txt").write_text(tree_result.stdout, encoding="utf-8")
-    selected = verify_tree(case, parse_tree(tree_result.stdout), context.version)
-
-    test_result = runner.run(
-        ["test", "--locked"],
-        case_diag / "test.log",
-        f"{case.name}: cargo test",
-    )
-    if not re.search(
-        rf"test {re.escape(case.expected_test)} \.\.\. ok", test_result.stdout
-    ):
-        raise QualificationError(
-            f"{case.name}: expected {case.expected_test} to pass; "
-            f"see {case_diag / 'test.log'}"
-        )
-    return selected
-
-
 def _version_line(
     command: list[str], args: list[str], env: dict[str, str]
 ) -> str:
     """Return a best-effort tool version line for the diagnostics summary."""
     try:
-        result = subprocess.run(
-            [*command, *args],
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
+        output = run_bounded(
+            ProcessRequest([*command, *args], Path.cwd(), env),
+            ProcessLimits(timeout_seconds=30),
         )
+        if output.failure is not None:
+            return f"{args}: unavailable ({output.failure})"
+        result = output.completed
     except OSError as error:
         return f"{args}: unavailable ({error})"
     return (result.stdout or result.stderr).strip()
@@ -244,22 +81,17 @@ def _version_line(
 def _source_tree_state(repo_root: Path, env: dict[str, str]) -> str:
     """Describe the checkout revision and whether it has local changes."""
     try:
-        head = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
+        head_output = run_bounded(
+            ProcessRequest(["git", "-C", str(repo_root), "rev-parse", "HEAD"], repo_root, env),
+            ProcessLimits(timeout_seconds=30),
         )
-        status = subprocess.run(
-            ["git", "-C", str(repo_root), "status", "--porcelain"],
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
+        status_output = run_bounded(
+            ProcessRequest(["git", "-C", str(repo_root), "status", "--porcelain"], repo_root, env),
+            ProcessLimits(timeout_seconds=30),
         )
+        if head_output.failure or status_output.failure:
+            return f"unavailable ({head_output.failure or status_output.failure})"
+        head, status = head_output.completed, status_output.completed
     except OSError as error:
         return f"unavailable ({error})"
     revision = head.stdout.strip() if head.returncode == 0 else "unknown"
@@ -268,7 +100,25 @@ def _source_tree_state(repo_root: Path, env: dict[str, str]) -> str:
 
 
 def pinned_channel(repo_root: Path) -> str | None:
-    """Return the repository's pinned toolchain channel, if one is declared."""
+    """Read the Rust toolchain channel pinned by a checkout.
+
+    Parameters
+    ----------
+    repo_root : pathlib.Path
+        Checkout root containing ``rust-toolchain.toml``.
+
+    Returns
+    -------
+    str or None
+        Declared channel, or ``None`` when the file or channel is absent.
+
+    Raises
+    ------
+    OSError
+        If an existing toolchain file cannot be read.
+    tomllib.TOMLDecodeError
+        If the toolchain file is invalid TOML.
+    """
     toolchain_file = repo_root / "rust-toolchain.toml"
     if not toolchain_file.is_file():
         return None
@@ -278,7 +128,22 @@ def pinned_channel(repo_root: Path) -> str | None:
 
 
 def qualify_consumers(context: ConsumerContext, summary: list[str]) -> None:
-    """Run the case matrix and retain both successful and failing case names."""
+    """Run every independent fixture and append its outcome to a summary.
+
+    Parameters
+    ----------
+    context : ConsumerContext
+        Candidate and output paths shared by all cases.
+    summary : list[str]
+        Mutable report lines owned by the caller.
+
+    Raises
+    ------
+    OSError
+        If workspace, Cargo or diagnostic operations fail.
+    QualificationError
+        Immediately when a case fails, after adding its failure to ``summary``.
+    """
     with tempfile.TemporaryDirectory(prefix="diesel-cte-ext-consumers-") as work:
         for case in CASES:
             (context.diagnostics / case.name).mkdir(exist_ok=True)
@@ -296,7 +161,26 @@ def qualify_consumers(context: ConsumerContext, summary: list[str]) -> None:
 def qualification_paths(
     argv: list[str] | None,
 ) -> tuple[argparse.Namespace, Path, Path, Path]:
-    """Parse options and create an independent diagnostics directory."""
+    """Parse command-line options and allocate run-specific output paths.
+
+    Parameters
+    ----------
+    argv : list[str] or None
+        Optional argument vector. ``None`` reads the process command line.
+
+    Returns
+    -------
+    tuple[argparse.Namespace, pathlib.Path, pathlib.Path, pathlib.Path]
+        Parsed options, resolved checkout, fresh diagnostics directory and
+        Cargo target directory.
+
+    Raises
+    ------
+    SystemExit
+        If command-line arguments are invalid.
+    OSError
+        If diagnostics directories cannot be created.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     default_repo = Path(__file__).resolve().parents[1]
     parser.add_argument("--repo-root", type=Path, default=default_repo)
@@ -318,20 +202,42 @@ def qualification_paths(
     return args, repo_root, diagnostics, target_dir
 
 
+def _consumer_environment(repo_root: Path) -> dict[str, str]:
+    """Carry the selected toolchain into the external workspaces."""
+    env = dict(os.environ)
+    env["CARGO_TERM_COLOR"] = "never"
+    # The consumers run outside the repository, where rustup does not see
+    # rust-toolchain.toml. Pin the repository's channel explicitly so the
+    # qualification uses the same toolchain in the checkout and in CI.
+    channel = pinned_channel(repo_root)
+    if channel and not env.get("RUSTUP_TOOLCHAIN"):
+        env["RUSTUP_TOOLCHAIN"] = channel
+    return env
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Package and qualify every consumer, writing bounded diagnostics."""
+    """Package the candidate, then qualify all configured consumers.
+
+    Parameters
+    ----------
+    argv : list[str] or None
+        Optional command-line argument vector.
+
+    Returns
+    -------
+    int
+        Zero when all archive and consumer checks pass, otherwise one.
+
+    Raises
+    ------
+    SystemExit
+        If argument parsing rejects the command line.
+    """
     args, repo_root, diagnostics, target_dir = qualification_paths(argv)
     summary = ["packaged consumer qualification"]
     try:
         command = cargo_command(args.cargo)
-        env = dict(os.environ)
-        env["CARGO_TERM_COLOR"] = "never"
-        # The consumers run outside the repository, where rustup does not see
-        # rust-toolchain.toml. Pin the repository's channel explicitly so the
-        # qualification uses the same toolchain in the checkout and in CI.
-        channel = pinned_channel(repo_root)
-        if channel and not env.get("RUSTUP_TOOLCHAIN"):
-            env["RUSTUP_TOOLCHAIN"] = channel
+        env = _consumer_environment(repo_root)
         archive, version, name, digest = package_candidate(
             repo_root, command, diagnostics, env
         )

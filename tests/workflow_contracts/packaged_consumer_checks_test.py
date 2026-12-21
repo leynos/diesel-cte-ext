@@ -19,17 +19,17 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+# E402 is necessary because the uninstalled gate modules live outside the test path.
 sys.path.insert(0, str(SCRIPTS))
 
+from packaged_consumer_archive import inspect_archive, render_manifest  # noqa: E402
 from packaged_consumer_checks import (  # noqa: E402
     CASES,
     CaseSpec,
     PackageVersion,
     QualificationError,
     bounded,
-    inspect_archive,
     parse_tree,
-    render_manifest,
     verify_tree,
 )
 
@@ -279,7 +279,7 @@ def test_bounded_keeps_head_and_tail() -> None:
     """Oversized diagnostics are truncated with a marker preserving both ends."""
     result = bounded("a" * 100 + "b" * 100, limit=64)
 
-    assert len(result) == 64 + len("\n... [truncated 136 bytes] ...\n"), result
+    assert len(result.encode()) == 64, result
     assert "truncated" in result, result
     assert result.startswith("a"), result
     assert result.endswith("b"), result

@@ -162,8 +162,8 @@ this repository does not set.
 PyYAML and pins the shape it must uphold, failing the pull request when the
 caller drifts rather than letting the breakage surface only in a scheduled run.
 Run it locally with `make test-workflow-contracts` (this wraps
-`$(UV_GATE) tool --python 3.13 --from 'pytest==9.2.0' --with 'pyyaml==6.0.3' --
-pytest tests/workflow_contracts -q`,
+`$(UV_GATE) tool --python 3.13 --from 'pytest==9.2.0' --with 'pyyaml==6.0.3'
+--with 'hypothesis==6.151.9' -- pytest tests/workflow_contracts -q`,
 through the vendored helper). The test validates:
 
 - job permissions are exactly least-privilege (`contents: read`,
@@ -417,6 +417,15 @@ dependency to the extracted archive, then runs Cargo from the consumer
 directory, so the checkout's `.cargo/config.toml` and lockfile cannot affect
 resolution.
 
+The gate uses the shared Cargo cache. Before resolution,
+`packaged_consumer_sources.py` rejects patches, path or source overrides,
+configuration includes and command-line configuration overrides. After
+resolution it records the lockfile sources in `sources.txt` and accepts only
+crates.io dependencies apart from the two local packages. The archive module
+checks the packaged manifest, and the runner extracts it for each case.
+Hypothesis 6.151.9 exercises diagnostic byte limits, numeric version ordering
+and tree parsing in the workflow contract suite.
+
 The gate keeps command execution local to `CargoRunner`, which binds Cargo to a
 working directory and environment. `ConsumerContext` shares archive and output
 paths across the three cases. Each case extracts its own copy and uses a
@@ -438,6 +447,13 @@ to pass. The baseline and bundled SQLite tests load `[1, 2, 3, 4, 5]` from an
 in-memory database; the PostgreSQL fixture compiles the public query builder
 and checks its rendered `WITH RECURSIVE` SQL because PostgreSQL execution is
 covered by the embedded PostgreSQL feature-isolation and integration suites.
+
+On Linux the gate drains both child process streams concurrently, retaining at
+most 256 KiB per stream. An overflow or timeout fails the Cargo command and
+triggers cleanup of its process group. The gate never validates a truncated
+dependency tree. Each Cargo command has four hours to finish, including pipe
+draining. Metadata probes have 30 seconds. Cleanup has a separate five-second
+allowance.
 
 Each run creates a fresh directory under `target/packaged-consumer/diagnostics`
 and prints its path. Earlier runs remain intact. The directory contains the
@@ -477,7 +493,7 @@ cargo package --locked --no-verify
 `make test-packaged-consumer` generates fresh lockfiles online and therefore
 needs network access to the crates.io index; it deliberately does not inherit
 the checkout lockfile. The other targets reuse the locked workspace. The
-`make release` target builds `target/release/libdiesel-cte-ext.rlib`; it leaves
+`make release` target builds `target/release/libdiesel_cte_ext.rlib`; it leaves
 the platform linker in place, and its recipe does not add the development
 standard's `RUSTFLAGS`. The `msrv` CI job uses the pinned Rust 1.88 toolchain
 with empty `RUSTFLAGS`, matching a release consumer's minimum build.

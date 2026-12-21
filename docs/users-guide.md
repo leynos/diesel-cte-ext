@@ -16,7 +16,7 @@ suites. Follow the documentation style guide in
   compile-time type metadata.
 
 The crate works with Diesel 2.4's SQLite and PostgreSQL backends out of the
-box. Enable the `async` feature when you need `diesel_async` connections.
+box. Enable the `async` feature for `diesel_async` connections.
 
 ## Feature flags
 

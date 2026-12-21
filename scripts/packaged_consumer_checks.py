@@ -9,11 +9,7 @@ assertions, manifest materialization, and archive inspection.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import re
-import tarfile
-import tomllib
-from pathlib import Path
 
 MAX_LOG_BYTES = 256 * 1024
 FORBIDDEN_BY_BACKEND = {
@@ -30,12 +26,30 @@ FORBIDDEN_BY_BACKEND = {
 
 
 class QualificationError(Exception):
-    """Raised when packaging, resolution, graph, or runtime checks fail."""
+    """Indicate a failed package, graph, manifest, or runtime contract.
+
+    Raises
+    ------
+    QualificationError
+        A qualification assertion failed.
+    """
 
 
 @dataclasses.dataclass(frozen=True)
 class CaseSpec:
-    """One fresh downstream consumer fixture."""
+    """Describe one consumer fixture.
+
+    Parameters
+    ----------
+    name : str
+        Fixture directory name.
+    backend : str
+        ``sqlite`` or ``postgres``.
+    bundled : bool
+        Whether SQLite uses bundled native sources.
+    expected_test : str
+        Test that must pass in the fixture.
+    """
 
     name: str
     backend: str
@@ -67,7 +81,17 @@ CASES = (
 
 @dataclasses.dataclass(frozen=True)
 class PackageVersion:
-    """A package entry read from ``cargo tree --format '{p}|{f}'``."""
+    """Represent a package merged from Cargo tree output.
+
+    Parameters
+    ----------
+    name : str
+        Cargo package name.
+    version : str
+        Selected version.
+    features : frozenset[str]
+        Union of displayed features for repeated entries.
+    """
 
     name: str
     version: str
@@ -75,22 +99,48 @@ class PackageVersion:
 
 
 def bounded(text: str, limit: int = MAX_LOG_BYTES) -> str:
-    """Return *text*, keeping its head and tail when it exceeds *limit* bytes."""
+    """Truncate UTF-8 text to a byte budget while retaining both ends.
+
+    Parameters
+    ----------
+    text : str
+        Diagnostic text.
+    limit : int
+        Maximum encoded byte count.
+
+    Returns
+    -------
+    str
+        Original text when it fits, otherwise head, marker and tail.
+    """
     encoded = text.encode("utf-8", errors="replace")
     if len(encoded) <= limit:
         return text
-    head = encoded[: limit // 8].decode("utf-8", errors="replace")
-    tail = encoded[-(limit - limit // 8) :].decode("utf-8", errors="replace")
-    return f"{head}\n... [truncated {len(encoded) - limit} bytes] ...\n{tail}"
+    marker = b"\n... [truncated] ...\n"
+    if limit <= len(marker):
+        return marker[:max(0, limit)].decode("ascii")
+    budget = limit - len(marker)
+    head = encoded[: budget // 8]
+    tail = encoded[-(budget - budget // 8) :]
+    return (head + marker + tail).decode("utf-8", errors="ignore")
+
 
 
 def parse_tree(output: str) -> list[PackageVersion]:
-    """Parse ``cargo tree --format '{p}|{f}'`` output.
+    """Parse Cargo ``{p}|{f}`` output, including ASCII tree branches.
 
-    Cargo repeats a package in the tree when it is reached through more than
-    one parent, marking the later lines with ``(*)`` and listing only the
-    features not yet shown. Entries with the same name and version are merged
-    and their features unioned so each selected package appears once.
+    Repeated name/version entries merge their features, including entries
+    marked ``(*)``.
+
+    Parameters
+    ----------
+    output : str
+        Formatted normal dependency tree.
+
+    Returns
+    -------
+    list[PackageVersion]
+        One entry per distinct package name and version.
     """
     packages: dict[tuple[str, str], set[str]] = {}
     for raw_line in output.splitlines():
@@ -111,12 +161,36 @@ def parse_tree(output: str) -> list[PackageVersion]:
 def packages_named(
     packages: list[PackageVersion], name: str
 ) -> list[PackageVersion]:
-    """Return every selected occurrence of *name* in a parsed normal tree."""
+    """Select all entries with a package name.
+
+    Parameters
+    ----------
+    packages : list[PackageVersion]
+        Parsed tree entries.
+    name : str
+        Cargo package name.
+
+    Returns
+    -------
+    list[PackageVersion]
+        Matching entries, including multiple versions.
+    """
     return [package for package in packages if package.name == name]
 
 
 def version_tuple(version: str) -> tuple[int, ...]:
-    """Parse the numeric prefix of a SemVer version into a comparison tuple."""
+    """Parse leading numeric dotted version components.
+
+    Parameters
+    ----------
+    version : str
+        Version text, optionally with suffixes.
+
+    Returns
+    -------
+    tuple[int, ...]
+        Numeric prefix, for example ``(0, 39, 1)``.
+    """
     parts = []
     for item in version.split("."):
         digits = re.match(r"^\d+", item)
@@ -129,7 +203,27 @@ def version_tuple(version: str) -> tuple[int, ...]:
 def require_one(
     packages: list[PackageVersion], name: str, case: CaseSpec
 ) -> PackageVersion:
-    """Return the single selected *name*, rejecting absence or ambiguity."""
+    """Require a unique package entry.
+
+    Parameters
+    ----------
+    packages : list[PackageVersion]
+        Parsed normal tree.
+    name : str
+        Required package name.
+    case : CaseSpec
+        Fixture identity for error context.
+
+    Returns
+    -------
+    PackageVersion
+        Sole matching entry.
+
+    Raises
+    ------
+    QualificationError
+        The package is missing or ambiguous.
+    """
     matches = packages_named(packages, name)
     if len(matches) != 1:
         found = [package.version for package in matches]
@@ -140,7 +234,20 @@ def require_one(
 
 
 def verify_sqlite(case: CaseSpec, sqlite: PackageVersion) -> None:
-    """Distinguish the system library from the reporter's bundled build."""
+    """Check SQLite version and bundled-feature expectations.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        Fixture contract.
+    sqlite : PackageVersion
+        Selected ``libsqlite3-sys`` entry.
+
+    Raises
+    ------
+    QualificationError
+        The version or ``bundled`` feature violates the fixture contract.
+    """
     if version_tuple(sqlite.version) < (0, 39, 0):
         raise QualificationError(
             f"{case.name}: libsqlite3-sys {sqlite.version} is below 0.39"
@@ -163,7 +270,32 @@ def verify_sqlite(case: CaseSpec, sqlite: PackageVersion) -> None:
 def verify_tree(
     case: CaseSpec, packages: list[PackageVersion], expected_version: str
 ) -> dict[str, str]:
-    """Assert the normal tree and return the selected package versions."""
+    """Check backend isolation and return selected native dependencies.
+
+    The normal tree must contain Diesel 2.4.x and exactly the requested
+    backend on the candidate. SQLite requires ``libsqlite3-sys >= 0.39``;
+    bundled SQLite additionally requires 0.39.x with ``bundled`` enabled.
+    Async and other-backend packages are forbidden.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        Backend and SQLite expectations.
+    packages : list[PackageVersion]
+        Parsed ``cargo tree --edges normal`` entries.
+    expected_version : str
+        Candidate package version.
+
+    Returns
+    -------
+    dict[str, str]
+        Selected Diesel and native-driver versions.
+
+    Raises
+    ------
+    QualificationError
+        Any package, version, or feature contract fails.
+    """
     cte = require_one(packages, "diesel-cte-ext", case)
     if cte.version != expected_version:
         raise QualificationError(
@@ -201,74 +333,3 @@ def verify_tree(
     else:
         selected["pq-sys"] = require_one(packages, "pq-sys", case).version
     return selected
-
-
-def render_manifest(template: str, artifact_path: Path, version: str) -> str:
-    """Point the fixture's exact dependency at the extracted candidate archive."""
-    rendered, paths = re.subn(
-        r'(^diesel-cte-ext\s*=\s*\{[^\n]*?path\s*=\s*")[^"]+(")',
-        lambda match: f"{match.group(1)}{artifact_path.as_posix()}{match.group(2)}",
-        template,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if paths != 1:
-        raise QualificationError("fixture manifest has no diesel-cte-ext path")
-    rendered, versions = re.subn(
-        r'(^diesel-cte-ext\s*=\s*\{[^\n]*?version\s*=\s*")=[^"]+(")',
-        lambda match: f"{match.group(1)}={version}{match.group(2)}",
-        rendered,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if versions != 1:
-        raise QualificationError("fixture manifest has no diesel-cte-ext version")
-    return rendered
-
-
-def archive_manifest(archive: Path, root: str) -> str:
-    """Read the normalized manifest after checking fixture exclusions."""
-    with tarfile.open(archive, "r:gz") as tar:
-        names = tar.getnames()
-        manifest_name = f"{root}/Cargo.toml"
-        if manifest_name not in names:
-            raise QualificationError(f"archive lacks {manifest_name}")
-        for name in names:
-            relative = name[len(root) + 1 :] if name.startswith(f"{root}/") else name
-            if relative.startswith(("tests/feature_isolation/", "tests/packaged_consumer/")):
-                raise QualificationError(f"archive contains test fixture {relative}")
-        member = tar.getmember(manifest_name)
-        extracted = tar.extractfile(member)
-        if extracted is None:
-            raise QualificationError(f"cannot read {manifest_name}")
-        manifest_text = extracted.read().decode("utf-8")
-        return manifest_text
-
-
-def verify_dependencies(manifest: dict) -> None:
-    """Check the packaged dependency lines and default backend pair."""
-    dependencies = manifest.get("dependencies", {})
-    if dependencies.get("diesel", {}).get("version") != "2.4":
-        raise QualificationError("packaged manifest must require Diesel 2.4")
-    if dependencies.get("diesel-async", {}).get("version") != "0.10":
-        raise QualificationError("packaged manifest must require diesel-async 0.10")
-    features = manifest.get("features", {})
-    if features.get("default") != ["sqlite", "postgres"]:
-        raise QualificationError("packaged manifest changed the default features")
-
-
-def inspect_archive(
-    archive: Path, expected_name: str, expected_version: str
-) -> tuple[str, str]:
-    """Validate the package manifest and exclusions; return manifest text and hash."""
-    root = f"{expected_name}-{expected_version}"
-    manifest_text = archive_manifest(archive, root)
-    manifest = tomllib.loads(manifest_text)
-    package = manifest.get("package", {})
-    if package.get("name") != expected_name or package.get("version") != expected_version:
-        raise QualificationError("packaged manifest has an unexpected identity")
-    if package.get("rust-version") != "1.88":
-        raise QualificationError("packaged manifest must declare rust-version 1.88")
-    verify_dependencies(manifest)
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    return manifest_text, digest
