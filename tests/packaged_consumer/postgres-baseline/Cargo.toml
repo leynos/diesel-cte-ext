@@ -1,0 +1,18 @@
+# Fresh resolver-2 synchronous PostgreSQL consumer used to compare a
+# non-SQLite backend. The script rewrites the path dependency to the extracted
+# archive in a new temporary directory.
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "packaged-postgres-baseline"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+diesel = { version = "~2.4.0", default-features = false, features = ["postgres"] }
+diesel-cte-ext = { version = "=0.4.0", path = "../../..", default-features = false, features = [
+    "postgres",
+] }

@@ -122,7 +122,7 @@ def test_the_manifest_declares_the_rust_version() -> None:
     """Cargo.toml carries a rust-version, which the job reads."""
     manifest = tomllib.loads(CARGO_PATH.read_text(encoding="utf-8"))
 
-    assert manifest["package"]["rust-version"] == "1.86", manifest["package"]
+    assert manifest["package"]["rust-version"] == "1.88", manifest["package"]
 
 
 def test_dependabot_moves_the_toolchain_pin() -> None:

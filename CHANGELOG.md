@@ -12,10 +12,12 @@
 
 ### Added
 
-- Declare `rust-version = "1.86"`, the lowest Rust release that builds the
-  library with its locked dependencies. CI checks the library on that release
-  with the `msrv` job. This is the library's minimum supported Rust version and
-  is separate from the contributor toolchain pinned in `rust-toolchain.toml`.
+- Declare `rust-version = "1.88"`, the lowest Rust release that builds the
+  library with its locked dependencies. Diesel 2.4 and `diesel-async` 0.10
+  require Rust 1.88, and Cargo applies the declaration to the whole package. CI
+  checks the library on that release with the `msrv` job. This is the library's
+  minimum supported Rust version and is separate from the contributor toolchain
+  pinned in `rust-toolchain.toml`.
 
 ### Changed
 
@@ -41,6 +43,19 @@
   mutation testing workflow no longer pins `PG_PASSWORD`; the `PG_PASSWORD`
   environment variable remains supported by `pgtestkit`. The `PG_RUNTIME_DIR`
   and `PG_DATA_DIR` run-base variables are retired.
+- Require Diesel 2.4 and use `diesel-async` 0.10 for the optional `async`
+  feature. Cargo keeps an optional dependency's Diesel requirement in the
+  resolve graph when a weak optional feature references it, so a fresh
+  synchronous consumer requiring Diesel `~2.4.0` could not resolve while
+  `diesel-async` 0.9 required `diesel = "~2.3.9"`. The new dependency line
+  aligns both requirements while synchronous normal graphs still omit
+  `diesel-async`. CTE query types now implement Diesel 2.4's
+  `RunQueryDslSupport` marker so synchronous and asynchronous `RunQueryDsl`
+  continue to work. The package MSRV rises to Rust 1.88. The
+  `make test-packaged-consumer` gate and `packaged-consumer` CI job package the
+  exact candidate archive and qualify fresh resolver-2 SQLite (system and
+  bundled) and PostgreSQL consumers. See
+  [ADR 0006](docs/adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
 
 ## [0.1.2] - 2026-07-21
 

@@ -25,7 +25,7 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-diesel-cte-ext = { version = "0.3", default-features = false, features = [
+diesel-cte-ext = { version = "0.4", default-features = false, features = [
     "postgres",
 ] }
 ```
@@ -116,6 +116,8 @@ make test
 `make lint` first runs `make interrogate`, which needs
 [`uv`](https://docs.astral.sh/uv/) and requires a docstring on every Python
 definition under `tests`.
+
+The library requires Rust 1.88 for Diesel 2.4, including synchronous builds.
 
 Building the suite requires **Rust 1.99.1 or newer** (pinned in
 `rust-toolchain.toml`). The dev-only `pgtestkit` test dependency and its

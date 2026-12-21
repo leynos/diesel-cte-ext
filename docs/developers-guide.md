@@ -8,11 +8,11 @@ Dependabot's toolchain bump, carried here with the snapshot refresh the newer
 compiler needed. The dev-only `pgtestkit` 0.9.0 dependency, together with its
 `postgresql_embedded`, `postgresql_archive`, `postgresql_commands` and `sqlx`
 dependencies, declares a Rust 1.94 floor. The repository pin stays above that
-floor; the library itself keeps its declared Rust 1.86 minimum supported Rust
-version (MSRV). Run `rustup toolchain install` from the repository root after
-changing `rust-toolchain.toml` so local language-server, formatting, and
-linting behaviour stays aligned with Continuous Integration (CI). Run
-`make typecheck` to type-check every target with all features enabled.
+floor. The library declares Rust 1.88 as its minimum supported Rust version
+(MSRV). Run `rustup toolchain install` from the repository root after changing
+`rust-toolchain.toml` so local language-server, formatting, and linting
+behaviour stays aligned with Continuous Integration (CI). Run `make typecheck`
+to type-check every target with all features enabled.
 
 The lockfile pins `smallvec` to `2.0.0-beta.4`. A fresh resolution under the
 workspace's `resolver = "2"` selects `smallvec 2.0.0-rc.2`, whose
@@ -23,15 +23,19 @@ dependencies narrow the pre-release requirement; see
 
 ## Minimum supported Rust version
 
-`Cargo.toml` declares `rust-version = "1.86"`, the lowest toolchain on which
-the library builds with the locked dependencies (1.85 fails: a locked
-dependency needs a later compiler). The `msrv` job in the CI workflow reads
-that value from `Cargo.toml`, installs the toolchain and runs
-`cargo check --lib --locked --all-features`; it builds the library only, so the
-dev-dependencies that raise the contributor toolchain do not apply to it. Raise
-`rust-version` and its release note together when a dependency bump needs a
-newer compiler. The pin in `rust-toolchain.toml` is a separate fact, kept
-current by Dependabot's `rust-toolchain` entry.
+`Cargo.toml` declares `rust-version = "1.88"`, the lowest toolchain on which
+the library builds with the locked dependencies. Diesel 2.4 and `diesel-async`
+0.10 both require Rust 1.88, and Cargo applies one `rust-version` to the whole
+package, so synchronous-only consumers also need Rust 1.88 or newer. The `msrv`
+job in the CI workflow reads that value from `Cargo.toml`, installs the
+toolchain and runs `cargo check --lib --locked --all-features` with empty
+`RUSTFLAGS`; it builds the library only, so the dev-dependencies that raise the
+contributor toolchain do not apply to it. Raise `rust-version` and its release
+note together when a dependency bump needs a newer compiler. The pin in
+`rust-toolchain.toml` is a separate fact, kept current by Dependabot's
+`rust-toolchain` entry. The Diesel 2.4 and `diesel-async` 0.10 upgrade and its
+MSRV consequence are recorded in
+[ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
 
 ## Spelling policy
 
@@ -79,7 +83,9 @@ should not construct or inspect it directly.
 names. The static requirement matches the rest of the builder API, which stores
 identifier names by reference and lets Diesel quote them during SQL rendering.
 The renderer rejects empty and duplicate search-column lists before emitting
-SQL.
+SQL. The CTE and search renderers share `push_identifier_list` only for comma
+separation and Diesel quoting. Each caller validates its own list and supplies
+any surrounding syntax.
 
 PostgreSQL supports the SQL-standard `SEARCH ... BY ... SET ...` clause, so the
 query fragment renders it only for `diesel::pg::Pg`. SQLite does not support
@@ -399,6 +405,93 @@ report both leaks:
 Restore the manifest afterwards. The feature contract and rejected alternatives
 are recorded in
 [ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
+
+## Packaged consumer gate
+
+The feature-isolation gate uses a checked-in lockfile. To prove that a fresh
+synchronous consumer can resolve the candidate archive against Diesel 2.4, the
+`make test-packaged-consumer` target builds the candidate archive and
+materializes each template under `tests/packaged_consumer/` in a new temporary
+directory outside the repository. The script rewrites the fixture's path
+dependency to the extracted archive, then runs Cargo from the consumer
+directory, so the checkout's `.cargo/config.toml` and lockfile cannot affect
+resolution.
+
+The gate keeps command execution local to `CargoRunner`, which binds Cargo to a
+working directory and environment. `ConsumerContext` shares archive and output
+paths across the three cases. Each case extracts its own copy and uses a
+separate build directory.
+
+The three fixtures are `sqlite-baseline`, `sqlite-bundled`, and
+`postgres-baseline`. Each declares an explicit resolver-2 workspace, no
+existing lockfile, no patches or dependency overrides, and no root
+dev-dependencies. The package dependency uses an exact `=0.4.0` version and
+only one backend feature. The bundled SQLite fixture also requires
+`libsqlite3-sys = "~0.39.0"` with the `bundled` feature. For each fixture the
+script runs `cargo generate-lockfile` online, then asserts the normal graph from
+`cargo tree --locked --edges normal --format '{p}|{f}'`: Diesel must be 2.4.x
+with only the expected backend, SQLite must select `libsqlite3-sys` 0.39 or
+newer (and exactly 0.39.x with `bundled` for the bundled case), PostgreSQL must
+select `pq-sys`, and no forbidden async or other-backend package may appear. It
+then runs `cargo test --locked` and requires the fixture's recursive CTE test
+to pass. The baseline and bundled SQLite tests load `[1, 2, 3, 4, 5]` from an
+in-memory database; the PostgreSQL fixture compiles the public query builder
+and checks its rendered `WITH RECURSIVE` SQL because PostgreSQL execution is
+covered by the embedded PostgreSQL feature-isolation and integration suites.
+
+Each run creates a fresh directory under `target/packaged-consumer/diagnostics`
+and prints its path. Earlier runs remain intact. The directory contains the
+candidate archive SHA-256, the normalized archive manifest, each consumer's
+rendered manifest, generated `Cargo.lock`, normal tree, and per-command logs.
+The `packaged-consumer` CI job runs the same Make target and uploads that
+directory with `actions/upload-artifact` using `if: always()`, so a failure
+retains the exact resolver or compiler diagnostic.
+
+The fixture directories are listed in the root package's `exclude`, and the
+script inspects the `.crate` archive for both `tests/feature_isolation/` and
+`tests/packaged_consumer/` before continuing. The script rewrites each
+template's `diesel-cte-ext` path and exact version from the root manifest, so
+the placeholder version only needs to keep the expected literal shape. The
+feature-isolation workspace's `Cargo.lock` records the package version and must
+be regenerated when the package version changes. The compatibility evidence and
+the Cargo weak-feature background are recorded in
+[ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
+
+## Release and qualification commands
+
+Run the local gates in the order used by the repository, because each step
+reuses the shared build cache:
+
+```bash
+make check-fmt
+make lint
+make test
+make test-feature-isolation
+make test-packaged-consumer
+make test-prepare-pg-worker
+make test-workflow-contracts
+RUSTFLAGS="" cargo +1.88 check --lib --locked --all-features
+cargo package --locked --no-verify
+```
+
+`make test-packaged-consumer` generates fresh lockfiles online and therefore
+needs network access to the crates.io index; it deliberately does not inherit
+the checkout lockfile. The other targets reuse the locked workspace. The
+`make release` target builds `target/release/libdiesel-cte-ext.rlib`; it leaves
+the platform linker in place, and its recipe does not add the development
+standard's `RUSTFLAGS`. The `msrv` CI job uses the pinned Rust 1.88 toolchain
+with empty `RUSTFLAGS`, matching a release consumer's minimum build.
+
+The packaged-consumer job runs on the repository's pinned `1.99.1` toolchain.
+On Linux its native prerequisites are `pkg-config`, `libsqlite3-dev`, and
+`libpq-dev` for the Diesel backends, `mold` for the development standard's
+linker, and `git`, `bash`, and `python3` for the qualification script. The
+feature-isolation job additionally needs `tzdata` and the pinned embedded
+PostgreSQL runtime installed by `make prepare-embedded-postgres`. The
+packaged-consumer fixture builds run outside the repository, so the Makefile
+passes the composed `RUSTFLAGS` (including `-Clink-arg=-fuse-ld=mold` on Linux)
+explicitly to the script; without that composition they would use the platform
+linker.
 
 ## PostgreSQL test support
 

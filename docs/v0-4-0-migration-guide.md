@@ -3,21 +3,26 @@
 ## Who should read this
 
 Consumers that enabled a backend feature and relied on it also enabling
-`diesel-async`, or that named the implicit `diesel-async` feature directly.
-Backend features no longer activate the optional asynchronous stack; only the
-`async` feature does. Consumers that never used `diesel_async` connections need
-no change, because the default backend set is unchanged.
+`diesel-async`, named the implicit `diesel-async` feature directly, or use
+Diesel 2.3 or Rust older than 1.88. Backend features no longer activate the
+optional asynchronous stack; only the `async` feature does. The dependency
+lines move to Diesel 2.4 and `diesel-async` 0.10, and the declared MSRV moves
+to Rust 1.88 so fresh synchronous Diesel 2.4 consumers resolve. Synchronous
+consumers that never relied on the removed feature behaviour need no feature
+change, but must use Diesel 2.4 and Rust 1.88 or newer.
 
 The rationale and rejected alternatives are in
-[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md) and
+[ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
 
 ## Impact at a glance
 
-| Priority    | Area                        | What to do                                   |
-| ----------- | --------------------------- | -------------------------------------------- |
-| Required    | Async connections           | Add `async` alongside the backend feature.   |
-| Required    | `diesel-async` feature name | Remove it; use `async` instead.              |
-| Recommended | Single-backend consumers    | Disable default features and pick a backend. |
+| Priority    | Area                        | What to do                                        |
+| ----------- | --------------------------- | ------------------------------------------------- |
+| Required    | Async connections           | Add `async` alongside the backend feature.        |
+| Required    | `diesel-async` feature name | Remove it; use `async` instead.                   |
+| Required    | Dependencies and toolchain  | Use Diesel 2.4, diesel-async 0.10, and Rust 1.88. |
+| Recommended | Single-backend consumers    | Disable default features and pick a backend.      |
 
 _Table 1: Obligations when moving from v0.3.0 to v0.4.0._
 
@@ -34,8 +39,7 @@ diesel-cte-ext = { version = "0.3", features = ["postgres"] }
 
 ```toml
 [dependencies.diesel-cte-ext]
-git = "https://github.com/leynos/diesel-cte-ext"
-rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+version = "0.4"
 features = ["postgres", "async"]
 ```
 
@@ -52,16 +56,15 @@ diesel-cte-ext = { version = "0.3", features = ["postgres", "diesel-async"] }
 
 ```toml
 [dependencies.diesel-cte-ext]
-git = "https://github.com/leynos/diesel-cte-ext"
-rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+version = "0.4"
 features = ["postgres", "async"]
 ```
 
 ## 3. Optionally select a single backend
 
-Consumers that use only one backend can stop compiling the other. Until a
-release contains this change, depend on the repository and pin a revision you
-validated; then swap the Git source for the version requirement below.
+Consumers that use only one backend can stop compiling the other. The v0.4.0
+release adds this selection; before it is published, pin a validated revision
+of the release candidate, then use the version requirement below.
 
 ### Before
 
@@ -74,8 +77,7 @@ diesel-cte-ext = { version = "0.3" }
 
 ```toml
 [dependencies.diesel-cte-ext]
-git = "https://github.com/leynos/diesel-cte-ext"
-rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+version = "0.4"
 default-features = false
 features = ["postgres"]
 ```
@@ -85,12 +87,32 @@ features = ["postgres"]
 Synchronous `RecursiveCTEExt` implementations for `PgConnection` and
 `SqliteConnection` are unchanged. The default feature set remains
 `["sqlite", "postgres"]`, so existing consumers keep both synchronous backends.
-The declared Rust 1.86 minimum supported Rust version does not move.
+The public Rust API and feature names do not change.
+
+## Dependency and toolchain changes
+
+- `diesel-cte-ext` now requires Diesel `2.4`; the previous resolution could use
+  Diesel 2.3 through `diesel-async` 0.9. A synchronous consumer that requires
+  Diesel `~2.4.0` can select it with either backend, including `libsqlite3-sys`
+  0.39 or newer.
+- The `async` feature now uses `diesel-async` `0.10`. Async consumers must use
+  a matching `diesel-async` 0.10 dependency when they name it directly.
+- The declared MSRV moves from Rust 1.86 to Rust 1.88 because Diesel 2.4 and
+  `diesel-async` 0.10 both require Rust 1.88. Cargo's `rust-version` applies to
+  the whole package, including synchronous-only builds.
+- `WithCte` and `WithRecursive` now implement Diesel 2.4's
+  `RunQueryDslSupport` marker trait; execution through synchronous and
+  asynchronous Diesel traits continues to work without source changes.
+
+See [ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md) for the full
+decision.
 
 ## Migration checklist
 
 - [ ] Add `async` to every dependency that opens `diesel_async` connections.
 - [ ] Replace any `diesel-async` feature name with `async`.
+- [ ] Update Diesel to 2.4, `diesel-async` to 0.10, and the toolchain to Rust
+      1.88 or newer.
 - [ ] Run the build and confirm the expected backend crates are present.
 - [ ] If only one backend is needed, disable default features and select it.
 
@@ -105,3 +127,11 @@ The declared Rust 1.86 minimum supported Rust version does not move.
 - **Error:** `error: package 'diesel-cte-ext' does not have the feature
   'diesel-async'`
   - **Fix:** Replace `diesel-async` with `async` in the feature list.
+- **Error:** Cargo fails to select a version for a `diesel = "~2.4.0"`
+  requirement, or rejects the package's `rust-version` of 1.88
+  - **Fix:** Upgrade to diesel-cte-ext 0.4.0 (or the validated revision) and
+    use Rust 1.88 or newer; Diesel 2.4 and diesel-async 0.10 require it.
+- **Error:** an async build reports `AsyncPgConnection` or
+  `SyncConnectionWrapper` missing after the upgrade
+  - **Fix:** Upgrade the direct `diesel-async` dependency to 0.10 and keep the
+    `async` feature alongside the backend feature.

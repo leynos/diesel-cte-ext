@@ -29,11 +29,14 @@ macro_rules! impl_cte_traits {
             type SqlType = <$body_ty as Query>::SqlType;
         }
 
-        impl<DB, Cols, $($gen),*, Conn> diesel::query_dsl::RunQueryDsl<Conn>
+        // Diesel 2.4 and diesel-async 0.10 blanket-implement their
+        // `RunQueryDsl` traits for types carrying this marker. Implementing
+        // the marker grants both synchronous and asynchronous execution
+        // without duplicating the extension traits.
+        impl<DB, Cols, $($gen),*> diesel::query_dsl::RunQueryDslSupport
             for $name<DB, Cols, $($gen),*>
         where
             DB: Backend,
-            Conn: diesel::connection::Connection<Backend = DB>,
             Self: QueryFragment<DB> + QueryId + Query,
         {}
     };
@@ -52,13 +55,21 @@ where
     }
     ensure_unique_columns(ids)?;
     out.push_sql(" (");
+    push_identifier_list(out, ids)?;
+    out.push_sql(")");
+    Ok(())
+}
+
+fn push_identifier_list<DB: Backend>(
+    out: &mut AstPass<'_, '_, DB>,
+    ids: &[&str],
+) -> QueryResult<()> {
     for (i, id) in ids.iter().enumerate() {
         if i > 0 {
             out.push_sql(", ");
         }
         out.push_identifier(id)?;
     }
-    out.push_sql(")");
     Ok(())
 }
 
@@ -78,13 +89,7 @@ where
                 ));
             }
             ensure_unique_columns(column_names)?;
-            for (index, name) in column_names.iter().enumerate() {
-                if index > 0 {
-                    out.push_sql(", ");
-                }
-                out.push_identifier(name)?;
-            }
-            Ok(())
+            push_identifier_list(out, column_names)
         }
     }
 }

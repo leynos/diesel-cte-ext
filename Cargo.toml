@@ -1,8 +1,8 @@
 [package]
 name = "diesel-cte-ext"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
-rust-version = "1.86"
+rust-version = "1.88"
 description = "Common Table Expressions for Diesel"
 readme = "README.md"
 license = "ISC"
@@ -11,14 +11,18 @@ homepage = "https://df12.studio/docs.html"
 repository = "https://github.com/leynos/diesel-cte-ext"
 keywords = ["diesel", "cte", "recusive", "with", "sql"]
 categories = ["database"]
-# The downstream fixture workspace is test-only and must not be packaged.
-exclude = ["tests/feature_isolation"]
+# The downstream fixture workspaces are test-only and must not be packaged.
+exclude = ["tests/feature_isolation", "tests/packaged_consumer"]
 
 resolver = "2"
 
 [dependencies]
-diesel = { version = "2", default-features = false }
-diesel-async = { version = "0.9", default-features = false, optional = true }
+diesel = { version = "2.4", default-features = false }
+# Keep the async dependency on the Diesel 2.4 line: Cargo resolves weak
+# backend references even in synchronous builds (rust-lang/cargo#10801), so the
+# optional dependency's Diesel requirement must stay compatible with the
+# synchronous graph. See ADR 0006.
+diesel-async = { version = "0.10", default-features = false, optional = true }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
@@ -104,13 +108,13 @@ async = [
 ]
 
 [dev-dependencies]
-diesel = { version = "2", default-features = false, features = [
+diesel = { version = "2.4", default-features = false, features = [
     "sqlite",
     "postgres",
     "chrono",
     "32-column-tables",
 ] }
-diesel-async = { version = "0.9", features = ["sqlite", "postgres", "tokio", "async-connection-wrapper"] }
+diesel-async = { version = "0.10", features = ["sqlite", "postgres", "tokio", "async-connection-wrapper"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 rstest = "0.29.0"
 pgtestkit = { version = "0.9.0", features = ["diesel-support"] }
