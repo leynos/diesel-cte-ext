@@ -21,6 +21,8 @@ fn cte_macro_type_level_compile_time_contracts() {
     cases.pass("tests/ui/cte_postgres_load.rs");
     #[cfg(feature = "sqlite")]
     cases.pass("tests/ui/cte_sqlite_load.rs");
+    #[cfg(feature = "sqlite")]
+    cases.compile_fail("tests/ui/cte_mismatched_load.rs");
     cases.pass("tests/ui/cte_dsl_recursive_parts_type_checks.rs");
     cases.compile_fail("tests/ui/cte_*reject*.rs");
 }
