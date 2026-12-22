@@ -455,6 +455,13 @@ dependency tree. Each Cargo command has four hours to finish, including pipe
 draining. Metadata probes have 30 seconds. Cleanup has a separate five-second
 allowance.
 
+Each invocation gives Cargo a private package output directory under
+`target/packaged-consumer/archive-*`. The digest and all extractions use the
+same archive, even when another invocation packages concurrently. The
+PostgreSQL SQL check uses the recursive clause as a stable rendering marker.
+The compiled load call and embedded PostgreSQL tests cover execution without
+depending on Diesel's debug formatting.
+
 Each run creates a fresh directory under `target/packaged-consumer/diagnostics`
 and prints its path. Earlier runs remain intact. The directory contains the
 candidate archive SHA-256, the normalized archive manifest, each consumer's

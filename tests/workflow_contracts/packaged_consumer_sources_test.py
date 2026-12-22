@@ -11,13 +11,15 @@ from packaged_consumer_checks import QualificationError  # noqa: E402
 from packaged_consumer_sources import check_configuration, record_sources  # noqa: E402
 
 
-@pytest.mark.parametrize("location", ["home/config.toml", ".cargo/config", "case/.cargo/config.toml"])
+@pytest.mark.parametrize(
+    "location", ["home/config.toml", ".cargo/config", "case/.cargo/config.toml"]
+)
 def test_patch_rejected_before_resolution(tmp_path: Path, location: str) -> None:
     """A same-version patch cannot hide in any effective configuration."""
     config = tmp_path / location
     config.parent.mkdir(parents=True)
     env = {"CARGO_HOME": str(tmp_path / "home")}
-    config.write_text('[build]\njobs=1\n')
+    config.write_text("[build]\njobs=1\n")
     check_configuration(tmp_path / "case", env, ["cargo"])
     config.write_text('[patch.crates-io]\ndiesel={path="alternate"}\n')
     with pytest.raises(QualificationError, match="overrides"):
@@ -30,6 +32,52 @@ def test_non_registry_dependency_rejected(tmp_path: Path, source: str) -> None:
     lock = tmp_path / "Cargo.lock"
     lock.write_text(f'[[package]]\nname="diesel"\nversion="2.4.1"\n{source}\n')
     report = tmp_path / "sources.txt"
-    with pytest.raises(QualificationError, match="unexpected Cargo sources for .*diesel"):
+    with pytest.raises(
+        QualificationError, match="unexpected Cargo sources for .*diesel"
+    ):
         record_sources(lock, "sqlite-baseline", report)
-    assert "unexpected" in report.read_text(), "source report must identify substitution"
+    assert "unexpected" in report.read_text(), (
+        "source report must identify substitution"
+    )
+
+
+@pytest.mark.parametrize(
+    "launcher", [["cargo", "--config", "paths=[]"], ["cargo", "--config=paths=[]"]]
+)
+def test_configuration_rejects_launcher_overrides(
+    tmp_path: Path, launcher: list[str]
+) -> None:
+    """Both Cargo config argument forms must fail before dependency resolution."""
+    with pytest.raises(QualificationError, match="--config overrides"):
+        check_configuration(tmp_path, {"CARGO_HOME": str(tmp_path / "home")}, launcher)
+
+
+@pytest.mark.parametrize(
+    "key", ["CARGO_PATCH_CRATES_IO_DIESEL_PATH", "CARGO_SOURCE_CRATES_IO_REPLACE_WITH"]
+)
+def test_configuration_rejects_environment_overrides(tmp_path: Path, key: str) -> None:
+    """Environment source and patch configuration cannot substitute a dependency."""
+    env = {"CARGO_HOME": str(tmp_path / "home"), key: "alternate"}
+    with pytest.raises(QualificationError, match="override in environment"):
+        check_configuration(tmp_path, env, ["cargo"])
+
+
+@pytest.mark.parametrize(
+    "configuration",
+    [
+        'paths=["alternate"]',
+        '[source.crates-io]\nreplace-with="alternate"',
+        'include="alternate.toml"',
+    ],
+)
+def test_configuration_rejects_substitution_keys(
+    tmp_path: Path, configuration: str
+) -> None:
+    """Source replacement, path overrides and includes are rejected as Cargo inputs."""
+    config = tmp_path / "home" / "config.toml"
+    config.parent.mkdir()
+    config.write_text(configuration)
+    with pytest.raises(QualificationError, match="overrides or includes"):
+        check_configuration(
+            tmp_path / "consumer", {"CARGO_HOME": str(config.parent)}, ["cargo"]
+        )

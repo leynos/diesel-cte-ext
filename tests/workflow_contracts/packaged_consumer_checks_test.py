@@ -14,6 +14,7 @@ import hashlib
 import io
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -310,3 +311,47 @@ def test_relative_cargo_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert cargo_command("'custom cargo' +stable") == [str(launcher), "+stable"], (
         "quoted launcher must preserve the toolchain argument"
     )
+
+
+@pytest.mark.parametrize("directory", ["ordinary", 'quote"here', r"back\slash", "emoji-🚀"])
+def test_candidate_path_round_trip(directory: str) -> None:
+    """The rendered dependency must preserve the exact extracted path."""
+    path = Path("/tmp") / directory
+    template = '[dependencies]\ndiesel-cte-ext = { version = "=0.3.0", path = ".." }'
+    dependency = tomllib.loads(render_manifest(template, path, "0.4.0"))["dependencies"]
+    assert dependency["diesel-cte-ext"] == {
+        "path": path.as_posix(), "version": "=0.4.0"
+    }, dependency
+
+
+@pytest.mark.parametrize(
+    ("case", "features"),
+    [(SQLITE_CASE, ("sqlite", "postgres")), (POSTGRES_CASE, ("postgres", "sqlite")),
+     (SQLITE_CASE, ("std",)), (POSTGRES_CASE, ("std",))],
+)
+def test_wrong_diesel_backend(case: CaseSpec, features: tuple[str, ...]) -> None:
+    """An isolated native tree cannot excuse incorrect Diesel features."""
+    packages = _sqlite_tree() if case.backend == "sqlite" else _postgres_tree()
+    packages[1] = _package("diesel", "2.4.1", *features)
+    with pytest.raises(QualificationError, match="must select only"):
+        verify_tree(case, packages, "0.4.0")
+
+
+def test_package_outputs_are_private(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second package operation must leave the first archive intact."""
+    from packaged_consumer_runner import CargoRunner, package_candidate
+
+    (tmp_path / "Cargo.toml").write_text(_manifest())
+    template = _archive(tmp_path, _manifest())
+
+    def package(runner: CargoRunner, *_args: object) -> None:
+        """Write a real archive under the target directory Cargo receives."""
+        output = Path(runner.env["CARGO_TARGET_DIR"]) / "package" / template.name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(template.read_bytes())
+
+    monkeypatch.setattr(CargoRunner, "run", package)
+    first, *_, digest = package_candidate(tmp_path, ["cargo"], tmp_path, {})
+    second, *_ = package_candidate(tmp_path, ["cargo"], tmp_path, {})
+    assert first != second, "concurrent qualifications must never share an archive"
+    assert hashlib.sha256(first.read_bytes()).hexdigest() == digest, first

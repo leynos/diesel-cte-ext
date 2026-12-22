@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import tarfile
 import tomllib
@@ -34,9 +35,13 @@ def render_manifest(template: str, artifact_path: Path, version: str) -> str:
     QualificationError
         Either expected field is missing.
     """
+    # JSON basic strings share TOML escaping for quotes and backslashes.
+    quoted_path = json.dumps(artifact_path.as_posix(), ensure_ascii=False).replace(
+        "\x7f", "\\u007f"
+    )
     rendered, paths = re.subn(
-        r'(^diesel-cte-ext\s*=\s*\{[^\n]*?path\s*=\s*")[^"]+(")',
-        lambda match: f"{match.group(1)}{artifact_path.as_posix()}{match.group(2)}",
+        r'(^diesel-cte-ext\s*=\s*\{[^\n]*?path\s*=\s*)"[^"]+"',
+        lambda match: match.group(1) + quoted_path,
         template,
         count=1,
         flags=re.MULTILINE,

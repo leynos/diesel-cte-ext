@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,10 +138,12 @@ def package_candidate(
     manifest = tomllib.loads((repo_root / "Cargo.toml").read_text(encoding="utf-8"))
     name = manifest["package"]["name"]
     version = manifest["package"]["version"]
-    archive = repo_root / "target" / "package" / f"{name}-{version}.crate"
-    archive.unlink(missing_ok=True)
+    packages = repo_root / "target" / "packaged-consumer"
+    packages.mkdir(parents=True, exist_ok=True)
+    package_target = Path(tempfile.mkdtemp(prefix="archive-", dir=packages))
+    archive = package_target / "package" / f"{name}-{version}.crate"
     package_env = dict(env)
-    package_env["CARGO_TARGET_DIR"] = str(repo_root / "target")
+    package_env["CARGO_TARGET_DIR"] = str(package_target)
     CargoRunner(command, repo_root, package_env).run(
         [
             "package",

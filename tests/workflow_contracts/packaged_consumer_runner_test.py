@@ -1,0 +1,181 @@
+"""Exercise configuration and fixture orchestration without compiling consumers."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import sys
+import tarfile
+import tomllib
+from pathlib import Path
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+# The qualification scripts run directly and are not an installed package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import test_packaged_consumer as cli  # noqa: E402
+from packaged_consumer_checks import CASES, QualificationError  # noqa: E402
+from packaged_consumer_runner import (  # noqa: E402
+    ConsumerContext,
+    materialize_consumer,
+    qualify_case,
+)
+
+
+@pytest.mark.parametrize(
+    "manifest,expected",
+    [
+        (None, None),
+        ("[toolchain]\n", None),
+        ('[toolchain]\nchannel=""', None),
+        ("[toolchain]\nchannel=123", None),
+        ('[toolchain]\nchannel="1.88"', "1.88"),
+    ],
+)
+def test_pinned_channel_handles_missing_and_valid_channels(
+    tmp_path: Path, manifest: str | None, expected: str | None
+) -> None:
+    """Only a nonempty string channel establishes a checkout toolchain pin."""
+    if manifest is not None:
+        (tmp_path / "rust-toolchain.toml").write_text(manifest)
+    assert cli.pinned_channel(tmp_path) == expected, (
+        "channel selection must match the declared pin"
+    )
+
+
+def test_pinned_channel_preserves_invalid_toml_error(tmp_path: Path) -> None:
+    """Malformed configuration must propagate its parse error."""
+    (tmp_path / "rust-toolchain.toml").write_text("[toolchain")
+    with pytest.raises(tomllib.TOMLDecodeError):
+        cli.pinned_channel(tmp_path)
+
+
+@pytest.mark.parametrize("custom_paths", [False, True])
+def test_qualification_paths_preserves_previous_diagnostics(
+    tmp_path: Path, custom_paths: bool
+) -> None:
+    """Defaults and explicit output paths allocate unique run directories."""
+    argv = ["--repo-root", str(tmp_path), "--cargo", "special-cargo"]
+    diagnostics = tmp_path / "target" / "packaged-consumer" / "diagnostics"
+    target = tmp_path / "target" / "packaged-consumer" / "target"
+    if custom_paths:
+        diagnostics, target = tmp_path / "reports", tmp_path / "builds"
+        argv += ["--diagnostics-dir", str(diagnostics), "--target-dir", str(target)]
+    options, root, first, selected_target = cli.qualification_paths(argv)
+    marker = first / "prior.txt"
+    marker.write_text("previous evidence")
+    _, _, second, _ = cli.qualification_paths(argv)
+    assert root == tmp_path.resolve(), "the consumer must use the selected checkout"
+    assert options.cargo == "special-cargo", "the Cargo override must be retained"
+    assert first.parent == diagnostics.resolve(), (
+        "diagnostics must use the chosen parent"
+    )
+    assert selected_target == target.resolve(), (
+        "build output must use the chosen target"
+    )
+    assert first != second and second.is_dir(), (
+        "each run needs a fresh diagnostics directory"
+    )
+    assert marker.read_text() == "previous evidence", (
+        "a later run must preserve earlier diagnostics"
+    )
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        (None, None, None),
+        (None, "1.88", "1.88"),
+        ("nightly", "1.88", "nightly"),
+        ("", "1.88", "1.88"),
+    ],
+)
+def test_consumer_environment_carries_toolchain_and_preserves_input(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    selection: tuple[str | None, str | None, str | None],
+) -> None:
+    """An explicit toolchain wins over the pin, and environment input stays immutable."""
+    ambient, pinned, expected = selection
+    injected = {"CARGO_TERM_COLOR": "always", "SENTINEL": "kept"}
+    if ambient is not None:
+        injected["RUSTUP_TOOLCHAIN"] = ambient
+    if pinned is not None:
+        (tmp_path / "rust-toolchain.toml").write_text(
+            f'[toolchain]\nchannel="{pinned}"'
+        )
+    original = dict(injected)
+    monkeypatch.setattr(cli, "os", SimpleNamespace(environ=injected))
+    result = cli._consumer_environment(tmp_path)
+    assert result.get("RUSTUP_TOOLCHAIN") == expected, (
+        "external consumers must retain toolchain selection"
+    )
+    assert result["CARGO_TERM_COLOR"] == "never", (
+        "diagnostics must omit terminal colour codes"
+    )
+    assert result["SENTINEL"] == "kept", (
+        "unrelated injected settings must remain available"
+    )
+    assert injected == original, "environment preparation must not mutate its input"
+
+
+@pytest.fixture
+def consumer_context(tmp_path: Path) -> ConsumerContext:
+    """Create a real fixture template and small candidate archive for orchestration."""
+    root = tmp_path / "checkout"
+    fixture = root / "tests" / "packaged_consumer" / CASES[0].name
+    actual = Path(__file__).resolve().parents[1] / "packaged_consumer" / CASES[0].name
+    shutil.copytree(actual, fixture)
+    archive = tmp_path / "candidate.crate"
+    with tarfile.open(archive, "w:gz") as tar:
+        content = b'[package]\nname="diesel-cte-ext"\nversion="0.4.0"\n'
+        entry = tarfile.TarInfo("diesel-cte-ext-0.4.0/Cargo.toml")
+        entry.size = len(content)
+        tar.addfile(entry, io.BytesIO(content))
+    return ConsumerContext(
+        root,
+        archive,
+        "0.4.0",
+        "diesel-cte-ext",
+        tmp_path / "target",
+        tmp_path / "diagnostics",
+        [sys.executable],
+        {"CARGO_HOME": str(tmp_path / "cargo-home")},
+    )
+
+
+def test_materialize_consumer_rejects_existing_lockfile(
+    consumer_context: ConsumerContext, tmp_path: Path
+) -> None:
+    """An inherited fixture lockfile must prevent fresh-resolution qualification."""
+    fixture = consumer_context.repo_root / "tests" / "packaged_consumer" / CASES[0].name
+    (fixture / "Cargo.lock").write_text("version=4\n")
+    with pytest.raises(QualificationError, match="fixture must not carry a lockfile"):
+        materialize_consumer(consumer_context, CASES[0], tmp_path / "work")
+
+
+def test_qualify_case_requires_expected_successful_test(
+    consumer_context: ConsumerContext, tmp_path: Path
+) -> None:
+    """A successful process that ran no matching test cannot qualify the package."""
+    fake = tmp_path / "cargo.py"
+    fake.write_text("""import pathlib, sys
+if sys.argv[1] == "generate-lockfile":
+    pathlib.Path("Cargo.lock").write_text('[[package]]\\nname="diesel"\\nversion="2.4.1"\\nsource="registry+https://github.com/rust-lang/crates.io-index"\\n')
+elif sys.argv[1] == "tree":
+    print("diesel-cte-ext v0.4.0|sqlite\\ndiesel v2.4.1|sqlite\\nlibsqlite3-sys v0.40.0|pkg-config")
+elif sys.argv[1] == "test":
+    print("test unrelated_test ... ok")
+""")
+    context = replace(consumer_context, command=[sys.executable, str(fake)])
+    with pytest.raises(
+        QualificationError,
+        match="expected tests::recursive_sequence_returns_rows to pass",
+    ):
+        qualify_case(context, CASES[0], tmp_path / "work")
+    log = context.diagnostics / CASES[0].name / "test.log"
+    assert "test unrelated_test ... ok" in log.read_text(), (
+        "the failure must follow a successful test process"
+    )
