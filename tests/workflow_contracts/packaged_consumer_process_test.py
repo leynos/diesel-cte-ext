@@ -6,6 +6,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -86,7 +87,7 @@ def test_cargo_runner_rejects_oversize_success_output(tmp_path: Path, descriptor
     assert "exceeded" in log_path.read_text(), "log must identify incomplete collection"
 
 
-def test_read_error_fails_closed_and_reaps_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_read_error_fails_closed_and_reaps_child(tmp_path: Path) -> None:
     """An I/O failure cannot become a successful command result."""
     import packaged_consumer_process
 
@@ -94,8 +95,8 @@ def test_read_error_fails_closed_and_reaps_child(tmp_path: Path, monkeypatch: py
         """Simulate a collector read failure after spawning its owned child."""
         raise OSError("read failure")
 
-    monkeypatch.setattr(packaged_consumer_process, "_read_ready", reject_read)
-    output = run_bounded(_request("import time; time.sleep(60)", tmp_path))
+    with patch.object(packaged_consumer_process, "_read_ready", reject_read):
+        output = run_bounded(_request("import time; time.sleep(60)", tmp_path))
     assert output.failure == "output collection failed: read failure", output
     assert output.completed.returncode != 0, output
 

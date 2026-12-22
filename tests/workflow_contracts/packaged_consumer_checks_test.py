@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tomllib
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -337,7 +338,7 @@ def test_wrong_diesel_backend(case: CaseSpec, features: tuple[str, ...]) -> None
         verify_tree(case, packages, "0.4.0")
 
 
-def test_package_outputs_are_private(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_package_outputs_are_private(tmp_path: Path) -> None:
     """A second package operation must leave the first archive intact."""
     from packaged_consumer_runner import CargoRunner, package_candidate
 
@@ -350,8 +351,8 @@ def test_package_outputs_are_private(tmp_path: Path, monkeypatch: pytest.MonkeyP
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(template.read_bytes())
 
-    monkeypatch.setattr(CargoRunner, "run", package)
-    first, *_, digest = package_candidate(tmp_path, ["cargo"], tmp_path, {})
-    second, *_ = package_candidate(tmp_path, ["cargo"], tmp_path, {})
+    with patch.object(CargoRunner, "run", package):
+        first, *_, digest = package_candidate(tmp_path, ["cargo"], tmp_path, {})
+        second, *_ = package_candidate(tmp_path, ["cargo"], tmp_path, {})
     assert first != second, "concurrent qualifications must never share an archive"
     assert hashlib.sha256(first.read_bytes()).hexdigest() == digest, first

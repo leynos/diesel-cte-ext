@@ -21,4 +21,5 @@ pub fn recursive_sequence(conn: &mut PgConnection) -> diesel::QueryResult<Vec<i3
     .load(conn)
 }
 
+/// Checks that PostgreSQL recursive loads compile without opening a connection.
 fn main() {}

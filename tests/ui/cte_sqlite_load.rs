@@ -21,4 +21,5 @@ pub fn recursive_sequence(conn: &mut SqliteConnection) -> diesel::QueryResult<Ve
     .load(conn)
 }
 
+/// Checks that SQLite recursive loads compile without opening a connection.
 fn main() {}

@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -94,7 +95,6 @@ def test_qualification_paths_preserves_previous_diagnostics(
 )
 def test_consumer_environment_carries_toolchain_and_preserves_input(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     selection: tuple[str | None, str | None, str | None],
 ) -> None:
     """An explicit toolchain wins over the pin, and environment input stays immutable."""
@@ -107,8 +107,8 @@ def test_consumer_environment_carries_toolchain_and_preserves_input(
             f'[toolchain]\nchannel="{pinned}"'
         )
     original = dict(injected)
-    monkeypatch.setattr(cli, "os", SimpleNamespace(environ=injected))
-    result = cli._consumer_environment(tmp_path)
+    with patch.object(cli, "os", SimpleNamespace(environ=injected)):
+        result = cli._consumer_environment(tmp_path)
     assert result.get("RUSTUP_TOOLCHAIN") == expected, (
         "external consumers must retain toolchain selection"
     )
