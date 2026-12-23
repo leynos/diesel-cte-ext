@@ -7,49 +7,52 @@ shared-cluster decision in
 [ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md), which remains
 the decision record for the shared-cluster architecture, and
 [ADR 0005](adrs/adr-0005-adopt-pgtestkit-for-embedded-postgresql-tests.md),
-which records the 0.9.0 adoption decision.
+which records the adoption decision. The harness was adopted at 0.9.0 and now
+uses 0.9.1; the measurements below were taken with 0.9.0.
 
 ## Vendored upstream documentation
 
 | Local file                                 | Upstream source                  | Tag      | Commit SHA                                 |
 | ------------------------------------------ | -------------------------------- | -------- | ------------------------------------------ |
-| `docs/pgtestkit-users-guide.md`            | `docs/users-guide.md`            | `v0.9.0` | `30f421f5ffa9647fd730bff33cf708223d4b7815` |
-| `docs/pgtestkit-v0-9-0-migration-guide.md` | `docs/v0-9-0-migration-guide.md` | `v0.9.0` | `30f421f5ffa9647fd730bff33cf708223d4b7815` |
+| `docs/pgtestkit-users-guide.md`            | `docs/users-guide.md`            | `v0.9.1` | `7330041aec7583cea3d0ff510743ccc8b048ff43` |
+| `docs/pgtestkit-v0-9-0-migration-guide.md` | `docs/v0-9-0-migration-guide.md` | `v0.9.1` | `7330041aec7583cea3d0ff510743ccc8b048ff43` |
+| `docs/pgtestkit-v0-9-1-migration-guide.md` | `docs/v0-9-1-migration-guide.md` | `v0.9.1` | `7330041aec7583cea3d0ff510743ccc8b048ff43` |
 
-The release tag `v0.9.0` is annotated and resolves to commit
-`30f421f5ffa9647fd730bff33cf708223d4b7815`. The crates.io `pgtestkit` 0.9.0
+The release tag `v0.9.1` resolves to commit
+`7330041aec7583cea3d0ff510743ccc8b048ff43`. The crates.io `pgtestkit` 0.9.1
 release has checksum
-`be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`. The
+`a0e2146f1d2713adade4e4b5a48afdfd24f661a797d946d46b3300432870d009`. The
 `scripts/vendor_tagged_guides_cli.py` path named in each generated header is
-the vendoring tool inside the external `agent-helper-scripts` checkout, not a
-script in this repository; the revision, absolute path and invocation follow.
-The files were generated from that checkout using `agent-helper-scripts`
-revision `170c087825e98aae753c671ecee79a262264aa64` with:
+the vendoring tool inside an external `agent-helper-scripts` checkout, not a
+script in this repository. The files were generated with `agent-helper-scripts`
+revision `170c087825e98aae753c671ecee79a262264aa64`, where the two variables
+name that checkout and a `pg-embed-setup-unpriv` checkout at the tag:
 
 ```sh
 uv run --script \
-  /home/leynos/git/agent-helper-scripts/scripts/vendor_tagged_guides_cli.py \
-  --tag v0.9.0 \
+  "$AGENT_HELPER_SCRIPTS/scripts/vendor_tagged_guides_cli.py" \
+  --tag v0.9.1 \
   --repository leynos/pg-embed-setup-unpriv \
-  --source /tmp/pgtestkit-src/docs \
+  --source "$PG_EMBED_SETUP_UNPRIV/docs" \
   --output docs \
   --map users-guide.md=pgtestkit-users-guide.md \
-  --map v0-9-0-migration-guide.md=pgtestkit-v0-9-0-migration-guide.md
+  --map v0-9-0-migration-guide.md=pgtestkit-v0-9-0-migration-guide.md \
+  --map v0-9-1-migration-guide.md=pgtestkit-v0-9-1-migration-guide.md
 ```
 
 The earlier `docs/pg-embed-setup-unpriv-users-guide.md` had no provenance
 record and described 0.6.3; it was removed in favour of the imported guides.
 
 Rerunning that command into a fresh directory produces byte-identical copies of
-both vendored files (`diff -u` returns no differences), so the import is
+all three vendored files (`diff -u` returns no differences), so the import is
 reproducible from the pinned checkout. The imported guides are kept verbatim,
 including upstream wording such as second-person phrasing, because this
 repository does not hand-edit generated imports.
 
 ## Prerequisite verification
 
-The adoption prerequisites were checked independently of the upstream release
-notes:
+This section records the original 0.9.0 adoption. The adoption prerequisites
+were checked independently of the upstream release notes:
 
 - crates.io published `pgtestkit` 0.9.0 on 2026-12-17 with SHA-256 checksum
   `be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`. The
@@ -124,10 +127,9 @@ clones, and avoid process-environment mutation. No site requires an undocumented
 `pgtestkit` API. `pg_worker` has no version query at 0.9.0, so alignment is
 checked through the sibling `pgtestkit --version` binary from the same release
 archive (upstream issue
-[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)).
-`Cargo.lock` pins `smallvec 2.0.0-beta.4` because a fresh resolver 2 resolution
-selects `2.0.0-rc.2` (`rust-version = "1.100"`), tracked as upstream issue
-[#523](https://github.com/leynos/pg-embed-setup-unpriv/issues/523).
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)). The
+`smallvec 2.0.0-beta.4` pin that 0.9.0 needed is gone: 0.9.1 fixes upstream
+issue [#523](https://github.com/leynos/pg-embed-setup-unpriv/issues/523).
 
 ## Representative workloads
 

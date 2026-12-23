@@ -17,4 +17,4 @@ diesel-cte-ext = { path = "../../..", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-pgtestkit = { version = "0.9.0", features = ["diesel-support"] }
+pgtestkit = { version = "0.9.1", features = ["diesel-support"] }

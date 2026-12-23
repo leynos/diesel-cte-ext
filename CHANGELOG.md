@@ -30,13 +30,13 @@
   `async` or backend feature explicitly
   ([#204](https://github.com/leynos/diesel-cte-ext/issues/204)). See the
   [migration guide](docs/v0-4-0-migration-guide.md).
-- Adopt `pgtestkit` 0.9.0 as the dev-only embedded PostgreSQL test harness,
+- Adopt `pgtestkit` 0.9.1 as the dev-only embedded PostgreSQL test harness,
   replacing `pg-embed-setup-unpriv` 0.6.3. Test runs use
   `PG_EMBED_ROOT=target/pg-embed`; `make prepare-pg-worker` installs the locked
   release worker under `target/` with a lock and atomic publication;
   `make test-postgres` and a pull-request `postgres-tests` lane run the
   PostgreSQL tests outside coverage. The feature-isolation fixtures use
-  `pgtestkit` 0.9.0 and the same worker and derived root, retiring the
+  `pgtestkit` 0.9.1 and the same worker and derived root, retiring the
   `prepare-embedded-postgres` helper and timezone-alias workaround. The
   mutation testing workflow no longer pins `PG_PASSWORD`; the `PG_PASSWORD`
   environment variable remains supported by `pgtestkit`. The `PG_RUNTIME_DIR`

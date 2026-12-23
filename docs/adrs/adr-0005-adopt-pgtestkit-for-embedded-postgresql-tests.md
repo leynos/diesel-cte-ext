@@ -104,3 +104,16 @@ The superseded `pg-embed-setup-unpriv` guide is removed.
   lane stays on `ubuntu-24.04` until upstream updates its host-image guidance.
 - The `postgres-tests` job is required for real PostgreSQL coverage on pull
   requests; the coverage job still compiles those tests to zero tests.
+
+## Update: 0.9.1 (2026-12-23)
+
+The dependency, both feature-isolation fixtures and both lockfiles now use
+`pgtestkit` 0.9.1. The decision stands, with these differences from the text
+above:
+
+- The `smallvec 2.0.0-beta.4` pin is gone. 0.9.1 no longer enables the YAML
+  parser that needed it, which resolves upstream issue #523.
+- The users' guide and the v0.9.0 migration guide are now vendored from tag
+  `v0.9.1`, with the v0.9.1 upgrade note.
+- The upstream guide now records Ubuntu 26.04 support for each PostgreSQL
+  archive version. The PostgreSQL CI lane stays on `ubuntu-24.04`.
