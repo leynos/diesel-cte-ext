@@ -5,7 +5,7 @@
 The pinned Rust toolchain is **1.99.1** and includes `rustfmt`, `clippy`, and
 `rust-analyzer`. The pin moved from 1.94.0 to 1.99.1 on 2026-10-31 with
 Dependabot's toolchain bump, carried here with the snapshot refresh the newer
-compiler needed. The dev-only `pgtestkit` 0.9.0 dependency, together with its
+compiler needed. The dev-only `pgtestkit` 0.9.1 dependency, together with its
 `postgresql_embedded`, `postgresql_archive`, `postgresql_commands` and `sqlx`
 dependencies, declares a Rust 1.94 floor. The repository pin stays above that
 floor; the library itself keeps its declared Rust 1.86 minimum supported Rust
@@ -14,11 +14,9 @@ changing `rust-toolchain.toml` so local language-server, formatting, and
 linting behaviour stays aligned with Continuous Integration (CI). Run
 `make typecheck` to type-check every target with all features enabled.
 
-The lockfile pins `smallvec` to `2.0.0-beta.4`. A fresh resolution under the
-workspace's `resolver = "2"` selects `smallvec 2.0.0-rc.2`, whose
-`rust-version = "1.100"` exceeds the pinned toolchain. Keep the pin (or use an
-MSRV-aware resolver, or `resolver = "3"`, when regenerating) until upstream
-dependencies narrow the pre-release requirement; see
+The lockfile needs no `smallvec` pin. `pgtestkit` 0.9.1 dropped the YAML parser
+that pulled in a `smallvec` 2.0 pre-release, which under `resolver = "2"` could
+need Rust 1.100; see
 [pg-embed-setup-unpriv#523](https://github.com/leynos/pg-embed-setup-unpriv/issues/523).
 
 ## Minimum supported Rust version
@@ -304,7 +302,7 @@ only by its manifest-parser property tests. Each rotation fixture declares
 the connection type must come from `diesel-cte-ext`'s feature wiring. The
 `defaults` fixture leaves `default-features` unset, so it checks the published
 default backend set with and without `async`. The PostgreSQL fixtures use
-`pgtestkit` 0.9.0 as a dev-dependency and run against the embedded cluster; the
+`pgtestkit` 0.9.1 as a dev-dependency and run against the embedded cluster; the
 SQLite fixtures use an in-memory database. The workspace is excluded from
 `cargo package`, and its lockfile pins the fixtures' resolved versions: the
 embedded PostgreSQL stack and Diesel match the root lock, while some other
@@ -350,14 +348,17 @@ the root library with no features and with `async` alone. Cargo commands run
 offline against `target/feature-isolation` after the fetch, and the standard
 `RUSTFLAGS` composition applies.
 
-`pgtestkit` 0.9.0 extracts the PostgreSQL archive through `postgresql_archive`
+`pgtestkit` 0.9.1 extracts the PostgreSQL archive through `postgresql_archive`
 0.22, which honours hard-link members, so the `UTC` and `Etc/UTC` timezone
 aliases are present in a fresh binary cache and Diesel's `SET TIME ZONE 'UTC'`
 succeeds without a local alias-repair step. A binary cache entry filled by an
-older extractor can still lack the aliases; remove that cache entry before
-retrying, as the vendored users' guide advises. The former setup-only runtime
-helper and timezone-alias repair workaround were retired when the fixtures
-moved to `pgtestkit`; they are no longer part of the gate.
+older extractor can still lack the aliases; `pgtestkit` 0.9.1 treats it as a
+miss and repairs it. An installation directory in the same state fails the
+bootstrap with an error naming it: follow section 3 of the
+[v0.9.1 upgrade note](pgtestkit-v0-9-1-migration-guide.md) before deleting it.
+The former setup-only runtime helper and timezone-alias repair workaround were
+retired when the fixtures moved to `pgtestkit`; they are no longer part of the
+gate.
 
 The `feature-isolation` job in `.github/workflows/ci.yml` runs the same target
 on `ubuntu-24.04`, installs `tzdata`, `libxml2`, and `libgssapi-krb5-2`, and
@@ -431,8 +432,8 @@ the `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
 re-exports.
 
 The fixture architecture is recorded in
-[ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the 0.9.0
-adoption in
+[ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the
+`pgtestkit` adoption in
 [ADR 0005](adrs/adr-0005-adopt-pgtestkit-for-embedded-postgresql-tests.md).
 
 Use `make test` for the supported local test workflow. `prepare-pg-worker`
@@ -449,16 +450,13 @@ then runs `cargo test --all-targets --all-features`. Under that derived root
 sweeping dead slots and isolating concurrent test processes.
 `make test-postgres` runs only `tests/postgres_recursive.rs` through the same
 setup; the CI `postgres-tests` job uses it so the PostgreSQL tests execute on
-pull requests outside `cfg(coverage)`. That job pins `ubuntu-24.04`, the host
-image the pgtestkit users' guide verifies, and installs its documented runtime
-packages. The guide's Ubuntu 26.04 gap was measured with the PostgreSQL 17.11.0
-archive, which lacks a bundled `libxml2.so.2`; the current default 19.0.0
-archive (and 18.6.1) bundles that library and passes the preflight on Ubuntu
-26.04, as verified in a container check. The lane stays on the verified image
-until upstream updates its host-image guidance. Its test step receives the
-repository token as `GITHUB_TOKEN` because `postgresql_archive` lists
-theseus-rs releases through `api.github.com`, where unauthenticated shared
-runner IPs hit rate limits (HTTP 403).
+pull requests outside `cfg(coverage)`. That job pins `ubuntu-24.04` and
+installs the runtime packages that the pgtestkit users' guide documents for it.
+Ubuntu 26.04 has no package for `libxml2.so.2`, so it supports only archives
+that bundle it, such as 18.6.1 and the current default 19.0.0. Its test step
+receives the repository token as `GITHUB_TOKEN` because `postgresql_archive`
+lists theseus-rs releases through `api.github.com`, where unauthenticated
+shared runner IPs hit rate limits (HTTP 403).
 
 Before that run, `make test` pays for the trybuild tests' nested builds outside
 the timed run: it builds the test binaries with `cargo test --no-run`, then
@@ -529,10 +527,10 @@ suite relies on embedded PostgreSQL so local, CI and sandboxed agent runs use
 the same lifecycle and cleanup behaviour.
 
 For usage details, see
-[`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) and the
-[`v0.9.0 migration guide`](pgtestkit-v0-9-0-migration-guide.md). The
-repository's adoption assessment, harness inventory and benchmark evidence are
-recorded in
+[`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md), the
+[`v0.9.0 migration guide`](pgtestkit-v0-9-0-migration-guide.md) and the
+[`v0.9.1 upgrade note`](pgtestkit-v0-9-1-migration-guide.md). The repository's
+adoption assessment, harness inventory and benchmark evidence are recorded in
 [`docs/pgtestkit-adoption-assessment.md`](pgtestkit-adoption-assessment.md) and
 [`docs/postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md).
 
