@@ -450,13 +450,13 @@ then runs `cargo test --all-targets --all-features`. Under that derived root
 sweeping dead slots and isolating concurrent test processes.
 `make test-postgres` runs only `tests/postgres_recursive.rs` through the same
 setup; the CI `postgres-tests` job uses it so the PostgreSQL tests execute on
-pull requests outside `cfg(coverage)`. That job pins `ubuntu-24.04`, which the
-pgtestkit users' guide verifies for every PostgreSQL archive, and installs its
-documented runtime packages. Ubuntu 26.04 lacks `libxml2.so.2`, so it supports
-only archives that bundle it, such as 18.6.1 and the current default 19.0.0.
-Its test step receives the repository token as `GITHUB_TOKEN` because
-`postgresql_archive` lists theseus-rs releases through `api.github.com`, where
-unauthenticated shared runner IPs hit rate limits (HTTP 403).
+pull requests outside `cfg(coverage)`. That job pins `ubuntu-24.04` and
+installs the runtime packages that the pgtestkit users' guide documents for it.
+Ubuntu 26.04 has no package for `libxml2.so.2`, so it supports only archives
+that bundle it, such as 18.6.1 and the current default 19.0.0. Its test step
+receives the repository token as `GITHUB_TOKEN` because `postgresql_archive`
+lists theseus-rs releases through `api.github.com`, where unauthenticated
+shared runner IPs hit rate limits (HTTP 403).
 
 Before that run, `make test` pays for the trybuild tests' nested builds outside
 the timed run: it builds the test binaries with `cargo test --no-run`, then
