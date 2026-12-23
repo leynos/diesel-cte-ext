@@ -12,6 +12,7 @@ import selectors
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,22 +107,30 @@ def _terminate(process: subprocess.Popen[bytes], cleanup_seconds: float) -> None
     process.wait(timeout=cleanup_seconds)
 
 
-def _read_ready(
-    selector: selectors.BaseSelector, buffers: list[bytearray], limit: int, remaining: float
-) -> str | None:
-    """Retain available bytes from ready pipes and reject any overflow."""
-    for key, _ in selector.select(timeout=remaining):
-        chunk = os.read(key.fd, 64 * 1024)
-        if not chunk:
-            selector.unregister(key.fileobj)
-            continue
-        buffer = buffers[key.data]
-        available = limit - len(buffer)
-        buffer.extend(chunk[:available])
-        if len(chunk) > available:
-            stream = ("stdout", "stderr")[key.data]
-            return f"{stream} exceeded {limit} bytes"
-    return None
+@dataclass(frozen=True)
+class _PipeCollector:
+    """Bind the byte cap and reader to one process's output buffers."""
+
+    buffers: list[bytearray]
+    limit: int
+    read: Callable[[int, int], bytes]
+
+    def read_ready(
+        self, selector: selectors.BaseSelector, remaining: float
+    ) -> str | None:
+        """Retain available bytes from ready pipes and reject any overflow."""
+        for key, _ in selector.select(timeout=remaining):
+            chunk = self.read(key.fd, 64 * 1024)
+            if not chunk:
+                selector.unregister(key.fileobj)
+                continue
+            buffer = self.buffers[key.data]
+            available = self.limit - len(buffer)
+            buffer.extend(chunk[:available])
+            if len(chunk) > available:
+                stream = ("stdout", "stderr")[key.data]
+                return f"{stream} exceeded {self.limit} bytes"
+        return None
 
 
 def _register_pipes(
@@ -136,9 +145,13 @@ def _register_pipes(
 
 
 def _drain(
-    process: subprocess.Popen[bytes], limits: ProcessLimits, buffers: list[bytearray]
+    process: subprocess.Popen[bytes],
+    limits: ProcessLimits,
+    buffers: list[bytearray],
+    read: Callable[[int, int], bytes],
 ) -> str | None:
     """Drain both pipes concurrently until EOF, a byte limit or the deadline."""
+    collector = _PipeCollector(buffers, limits.output_bytes, read)
     deadline = time.monotonic() + limits.timeout_seconds
     with selectors.DefaultSelector() as selector:
         _register_pipes(process, selector)
@@ -146,7 +159,7 @@ def _drain(
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return "subprocess deadline exceeded while draining output"
-            failure = _read_ready(selector, buffers, limits.output_bytes, remaining)
+            failure = collector.read_ready(selector, remaining)
             if failure is not None:
                 return failure
     try:
@@ -173,7 +186,10 @@ def _cleanup(
 
 
 def run_bounded(
-    request: ProcessRequest, limits: ProcessLimits = ProcessLimits()
+    request: ProcessRequest,
+    limits: ProcessLimits = ProcessLimits(),
+    *,
+    read: Callable[[int, int], bytes] = os.read,
 ) -> ProcessOutput:
     """Run a command while bounding each output stream and its lifetime.
 
@@ -188,6 +204,8 @@ def run_bounded(
         Command, working directory and complete child environment.
     limits : ProcessLimits, default=ProcessLimits()
         Per-stream byte cap and execution and cleanup deadlines.
+    read : callable, default=os.read
+        Non-blocking pipe reader accepting a descriptor and byte count.
 
     Returns
     -------
@@ -222,7 +240,7 @@ def run_bounded(
     buffers = [bytearray(), bytearray()]
     failure = None
     try:
-        failure = _drain(process, limits, buffers)
+        failure = _drain(process, limits, buffers, read)
     except (OSError, ValueError) as error:
         failure = f"output collection failed: {error}"
     finally:

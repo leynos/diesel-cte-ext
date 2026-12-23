@@ -417,14 +417,24 @@ dependency to the extracted archive, then runs Cargo from the consumer
 directory, so the checkout's `.cargo/config.toml` and lockfile cannot affect
 resolution.
 
-The gate uses the shared Cargo cache. Before resolution,
-`packaged_consumer_sources.py` rejects patches, path or source overrides,
-configuration includes and command-line configuration overrides. After
-resolution it records the lockfile sources in `sources.txt` and accepts only
-crates.io dependencies apart from the two local packages. The archive module
-checks the packaged manifest, and the runner extracts it for each case.
-Hypothesis 6.151.9 exercises diagnostic byte limits, numeric version ordering
-and tree parsing in the workflow contract suite.
+The gate uses the shared Cargo cache. Configuration checks use the child
+environment's `CARGO_HOME` or the `.cargo` directory under its absolute `HOME`.
+Without either, qualification stops before resolution. The runner rejects a
+locked template before extraction and copies only the rendered manifest into
+the diagnostics directory. Before resolution, `packaged_consumer_sources.py`
+rejects patches, path or source overrides, configuration includes and
+command-line configuration overrides. After resolution it records the lockfile
+sources in `sources.txt` and accepts only crates.io dependencies apart from the
+two local packages. The archive module checks the packaged manifest, and the
+runner extracts it for each case. Hypothesis 6.151.9 exercises diagnostic byte
+limits, numeric version ordering and tree parsing in the workflow contract
+suite.
+
+The command-line entry point owns environment selection and reporting. Only the
+bounded collector accepts an injected pipe reader, so tests can simulate read
+errors while exercising real process cleanup. Source classification returns
+sanitized report rows and unexpected package names. The writer preserves that
+evidence even when qualification fails.
 
 The gate keeps command execution local to `CargoRunner`, which binds Cargo to a
 working directory and environment. `ConsumerContext` shares archive and output

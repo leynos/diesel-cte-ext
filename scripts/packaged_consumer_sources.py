@@ -43,10 +43,15 @@ def check_configuration(consumer: Path, env: dict[str, str], command: list[str])
     Raises
     ------
     QualificationError
-        If configuration could substitute dependency sources.
+        If the Cargo home is unknown or configuration could replace sources.
     """
     _check_launcher(command, env)
-    home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo")
+    if env.get("CARGO_HOME"):
+        home = Path(env["CARGO_HOME"])
+    elif env.get("HOME") and Path(env["HOME"]).is_absolute():
+        home = Path(env["HOME"]) / ".cargo"
+    else:
+        raise QualificationError("expected CARGO_HOME or an absolute HOME")
     locations = [consumer / home, consumer / ".cargo"]
     locations.extend(parent / ".cargo" for parent in consumer.parents)
     for location in locations:
@@ -71,7 +76,15 @@ def record_sources(lockfile: Path, case_name: str, report: Path) -> None:
     QualificationError
         If any third-party dependency did not resolve from crates.io.
     """
-    packages = tomllib.loads(lockfile.read_text(encoding="utf-8"))["package"]
+    lines, unexpected = _classify_sources(lockfile.read_text(encoding="utf-8"), case_name)
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if unexpected:
+        raise QualificationError(f"unexpected Cargo sources for {unexpected}")
+
+
+def _classify_sources(text: str, case_name: str) -> tuple[list[str], list[str]]:
+    """Return safe diagnostic rows and all packages violating source policy."""
+    packages = tomllib.loads(text)["package"]
     lines = []
     unexpected = []
     for package in packages:
@@ -84,6 +97,4 @@ def record_sources(lockfile: Path, case_name: str, report: Path) -> None:
         # Never publish an arbitrary source URL in the diagnostics.
         origin = "unexpected" if source != expected else source or "path"
         lines.append(f"{name} {package['version']} {origin}")
-    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    if unexpected:
-        raise QualificationError(f"unexpected Cargo sources for {unexpected}")
+    return lines, unexpected

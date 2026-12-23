@@ -198,6 +198,28 @@ class ConsumerContext:
     env: dict[str, str]
 
 
+def _extract_and_copy(
+    context: ConsumerContext, case: CaseSpec, work_root: Path
+) -> tuple[Path, Path]:
+    """Reject locked templates before creating either workspace directory."""
+    fixture = context.repo_root / "tests" / "packaged_consumer" / case.name
+    if (fixture / "Cargo.lock").exists():
+        raise QualificationError(f"{case.name}: fixture must not carry a lockfile")
+    case_dir = work_root / case.name
+    consumer = case_dir / "consumer"
+    artifact_root = case_dir / "artifact"
+    artifact_root.mkdir(parents=True)
+    with tarfile.open(context.archive, "r:gz") as tar:
+        tar.extractall(artifact_root, filter="data")
+    artifact = artifact_root / f"{context.name}-{context.version}"
+    shutil.copytree(
+        fixture,
+        consumer,
+        ignore=shutil.ignore_patterns("target", "Cargo.lock"),
+    )
+    return consumer, artifact
+
+
 def materialize_consumer(
     context: ConsumerContext, case: CaseSpec, work_root: Path
 ) -> Path:
@@ -224,18 +246,7 @@ def materialize_consumer(
     QualificationError
         If a fixture unexpectedly contains a lockfile.
     """
-    case_dir = work_root / case.name
-    consumer = case_dir / "consumer"
-    artifact_root = case_dir / "artifact"
-    artifact_root.mkdir(parents=True)
-    with tarfile.open(context.archive, "r:gz") as tar:
-        tar.extractall(artifact_root, filter="data")
-    artifact = artifact_root / f"{context.name}-{context.version}"
-    shutil.copytree(
-        context.repo_root / "tests" / "packaged_consumer" / case.name,
-        consumer,
-        ignore=shutil.ignore_patterns("target"),
-    )
+    consumer, artifact = _extract_and_copy(context, case, work_root)
     manifest_path = consumer / "Cargo.toml"
     manifest_path.write_text(
         render_manifest(
@@ -243,12 +254,6 @@ def materialize_consumer(
         ),
         encoding="utf-8",
     )
-    case_diag = context.diagnostics / case.name
-    case_diag.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(manifest_path, case_diag / "Cargo.toml")
-    if (consumer / "Cargo.lock").exists():
-        raise QualificationError(f"{case.name}: fixture must not carry a lockfile")
-
     return consumer
 
 
@@ -281,6 +286,8 @@ def qualify_case(
     """
     consumer = materialize_consumer(context, case, work_root)
     case_diag = context.diagnostics / case.name
+    case_diag.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(consumer / "Cargo.toml", case_diag / "Cargo.toml")
     case_env = dict(context.env)
     case_env["CARGO_TARGET_DIR"] = str(context.target_dir / case.name)
     case_env.pop("CARGO_NET_OFFLINE", None)

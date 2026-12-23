@@ -6,7 +6,6 @@ import os
 import sys
 import time
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -89,14 +88,15 @@ def test_cargo_runner_rejects_oversize_success_output(tmp_path: Path, descriptor
 
 def test_read_error_fails_closed_and_reaps_child(tmp_path: Path) -> None:
     """An I/O failure cannot become a successful command result."""
-    import packaged_consumer_process
 
-    def reject_read(*_args: object) -> None:
+    def reject_read(_descriptor: int, _count: int) -> bytes:
         """Simulate a collector read failure after spawning its owned child."""
         raise OSError("read failure")
 
-    with patch.object(packaged_consumer_process, "_read_ready", reject_read):
-        output = run_bounded(_request("import time; time.sleep(60)", tmp_path))
+    source = "import time; print('ready', flush=True); time.sleep(60)"
+    output = run_bounded(
+        _request(source, tmp_path), ProcessLimits(timeout_seconds=5), read=reject_read
+    )
     assert output.failure == "output collection failed: read failure", output
     assert output.completed.returncode != 0, output
 

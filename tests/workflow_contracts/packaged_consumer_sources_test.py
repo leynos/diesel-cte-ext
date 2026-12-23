@@ -81,3 +81,23 @@ def test_configuration_rejects_substitution_keys(
         check_configuration(
             tmp_path / "consumer", {"CARGO_HOME": str(config.parent)}, ["cargo"]
         )
+
+
+def test_configuration_checks_child_home(tmp_path: Path) -> None:
+    """The child home controls Cargo configuration without CARGO_HOME."""
+    home = tmp_path / "child"
+    config = home / ".cargo" / "config.toml"
+    config.parent.mkdir(parents=True)
+    env = {"HOME": str(home)}
+    consumer = tmp_path / "consumer"
+    check_configuration(consumer, env, ["cargo"])
+    config.write_text('paths=["alternate"]')
+    with pytest.raises(QualificationError, match="overrides"):
+        check_configuration(consumer, env, ["cargo"])
+
+
+@pytest.mark.parametrize("env", [{}, {"HOME": ""}, {"HOME": "relative"}])
+def test_configuration_requires_known_cargo_home(tmp_path: Path, env: dict[str, str]) -> None:
+    """An ambiguous home cannot silently fall back to the parent's settings."""
+    with pytest.raises(QualificationError, match="absolute HOME"):
+        check_configuration(tmp_path, env, ["cargo"])

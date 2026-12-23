@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import os
 import shlex
 import sys
@@ -160,8 +161,8 @@ def qualify_consumers(context: ConsumerContext, summary: list[str]) -> None:
             summary.append(f"{case.name}: PASS ({versions})")
 
 
-def qualification_paths(
-    argv: list[str] | None,
+def prepare_qualification_run(
+    argv: list[str] | None, cargo: str,
 ) -> tuple[argparse.Namespace, Path, Path, Path]:
     """Parse command-line options and allocate run-specific output paths.
 
@@ -169,6 +170,8 @@ def qualification_paths(
     ----------
     argv : list[str] or None
         Optional argument vector. ``None`` reads the process command line.
+    cargo : str
+        Default Cargo launcher from the invocation environment.
 
     Returns
     -------
@@ -188,7 +191,7 @@ def qualification_paths(
     parser.add_argument("--repo-root", type=Path, default=default_repo)
     parser.add_argument("--diagnostics-dir", type=Path, default=None)
     parser.add_argument("--target-dir", type=Path, default=None)
-    parser.add_argument("--cargo", default=os.environ.get("CARGO", "cargo"))
+    parser.add_argument("--cargo", default=cargo)
     args = parser.parse_args(argv)
     repo_root = args.repo_root.resolve()
     diagnostics = (
@@ -200,13 +203,12 @@ def qualification_paths(
     ).resolve()
     diagnostics.mkdir(parents=True, exist_ok=True)
     diagnostics = Path(tempfile.mkdtemp(prefix="run-", dir=diagnostics))
-    print(f"Diagnostics: {diagnostics}", flush=True)
     return args, repo_root, diagnostics, target_dir
 
 
-def _consumer_environment(repo_root: Path) -> dict[str, str]:
+def _consumer_environment(repo_root: Path, environ: Mapping[str, str]) -> dict[str, str]:
     """Carry the selected toolchain into the external workspaces."""
-    env = dict(os.environ)
+    env = dict(environ)
     env["CARGO_TERM_COLOR"] = "never"
     # The consumers run outside the repository, where rustup does not see
     # rust-toolchain.toml. Pin the repository's channel explicitly so the
@@ -215,6 +217,25 @@ def _consumer_environment(repo_root: Path) -> dict[str, str]:
     if channel and not env.get("RUSTUP_TOOLCHAIN"):
         env["RUSTUP_TOOLCHAIN"] = channel
     return env
+
+
+def _candidate_details(context: ConsumerContext, digest: str) -> list[str]:
+    """Collect provenance from the same toolchain used by the consumers."""
+    env = context.env
+    return [
+        f"archive: {context.archive}",
+        f"sha256: {digest}",
+        f"source-tree: {_source_tree_state(context.repo_root, env)}",
+        f"cargo: {_version_line(context.command, ['--version'], env)}",
+        f"rustc: {_version_line(['rustc'], ['--version'], env)}",
+    ]
+
+
+def _publish_summary(diagnostics: Path, lines: list[str], status: int) -> None:
+    """Keep the saved summary identical to the terminal report."""
+    report = "\n".join(lines)
+    (diagnostics / "summary.txt").write_text(report + "\n", encoding="utf-8")
+    print(report, file=sys.stderr if status else sys.stdout)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -239,32 +260,23 @@ def main(argv: list[str] | None = None) -> int:
     OSError
         If preparing paths or saving failure diagnostics fails.
     """
-    args, repo_root, diagnostics, target_dir = qualification_paths(argv)
+    args, repo_root, diagnostics, target_dir = prepare_qualification_run(
+        argv, os.environ.get("CARGO", "cargo")
+    )
+    print(f"Diagnostics: {diagnostics}", flush=True)
     summary = ["packaged consumer qualification"]
     try:
         command = cargo_command(args.cargo)
-        env = _consumer_environment(repo_root)
+        env = _consumer_environment(repo_root, os.environ)
         archive, version, name, digest = package_candidate(
             repo_root, command, diagnostics, env
-        )
-        summary.extend(
-            [
-                f"archive: {archive}",
-                f"sha256: {digest}",
-                f"source-tree: {_source_tree_state(repo_root, env)}",
-                f"cargo: {_version_line(command, ['--version'], env)}",
-                f"rustc: {_version_line(['rustc'], ['--version'], env)}",
-            ]
         )
         context = ConsumerContext(
             repo_root, archive, version, name, target_dir, diagnostics, command, env
         )
+        summary.extend(_candidate_details(context, digest))
         qualify_consumers(context, summary)
-        (diagnostics / "summary.txt").write_text(
-            "\n".join(summary) + "\n", encoding="utf-8"
-        )
-        print("\n".join(summary))
-        return 0
+        status = 0
     except (
         QualificationError,
         OSError,
@@ -273,11 +285,9 @@ def main(argv: list[str] | None = None) -> int:
         KeyError,
     ) as error:
         summary.append(f"FAILED: {error}")
-        (diagnostics / "summary.txt").write_text(
-            "\n".join(summary) + "\n", encoding="utf-8"
-        )
-        print("\n".join(summary), file=sys.stderr)
-        return 1
+        status = 1
+    _publish_summary(diagnostics, summary, status)
+    return status
 
 
 if __name__ == "__main__":

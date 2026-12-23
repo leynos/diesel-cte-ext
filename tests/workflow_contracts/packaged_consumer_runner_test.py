@@ -9,8 +9,6 @@ import tarfile
 import tomllib
 from pathlib import Path
 from dataclasses import replace
-from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
@@ -64,10 +62,10 @@ def test_qualification_paths_preserves_previous_diagnostics(
     if custom_paths:
         diagnostics, target = tmp_path / "reports", tmp_path / "builds"
         argv += ["--diagnostics-dir", str(diagnostics), "--target-dir", str(target)]
-    options, root, first, selected_target = cli.qualification_paths(argv)
+    options, root, first, selected_target = cli.prepare_qualification_run(argv, "cargo")
     marker = first / "prior.txt"
     marker.write_text("previous evidence")
-    _, _, second, _ = cli.qualification_paths(argv)
+    _, _, second, _ = cli.prepare_qualification_run(argv, "cargo")
     assert root == tmp_path.resolve(), "the consumer must use the selected checkout"
     assert options.cargo == "special-cargo", "the Cargo override must be retained"
     assert first.parent == diagnostics.resolve(), (
@@ -107,8 +105,7 @@ def test_consumer_environment_carries_toolchain_and_preserves_input(
             f'[toolchain]\nchannel="{pinned}"'
         )
     original = dict(injected)
-    with patch.object(cli, "os", SimpleNamespace(environ=injected)):
-        result = cli._consumer_environment(tmp_path)
+    result = cli._consumer_environment(tmp_path, injected)
     assert result.get("RUSTUP_TOOLCHAIN") == expected, (
         "external consumers must retain toolchain selection"
     )
@@ -154,6 +151,8 @@ def test_materialize_consumer_rejects_existing_lockfile(
     (fixture / "Cargo.lock").write_text("version=4\n")
     with pytest.raises(QualificationError, match="fixture must not carry a lockfile"):
         materialize_consumer(consumer_context, CASES[0], tmp_path / "work")
+    assert not (tmp_path / "work").exists(), "locked fixtures must fail before extraction"
+    assert not consumer_context.diagnostics.exists(), "no manifest should be recorded"
 
 
 def test_qualify_case_requires_expected_successful_test(
