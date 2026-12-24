@@ -8,7 +8,7 @@ import pytest
 # E402 keeps the uninstalled gate modules importable outside the checkout root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from packaged_consumer_checks import QualificationError  # noqa: E402
-from packaged_consumer_sources import check_configuration, record_sources  # noqa: E402
+from packaged_consumer_sources import check_configuration, classify_sources  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -27,18 +27,12 @@ def test_patch_rejected_before_resolution(tmp_path: Path, location: str) -> None
 
 
 @pytest.mark.parametrize("source", ["", 'source="git+https://example.org/diesel"'])
-def test_non_registry_dependency_rejected(tmp_path: Path, source: str) -> None:
+def test_non_registry_dependency_rejected(source: str) -> None:
     """Even a matching version must have the expected registry source."""
-    lock = tmp_path / "Cargo.lock"
-    lock.write_text(f'[[package]]\nname="diesel"\nversion="2.4.1"\n{source}\n')
-    report = tmp_path / "sources.txt"
-    with pytest.raises(
-        QualificationError, match="unexpected Cargo sources for .*diesel"
-    ):
-        record_sources(lock, "sqlite-baseline", report)
-    assert "unexpected" in report.read_text(), (
-        "source report must identify substitution"
-    )
+    lock = f'[[package]]\nname="diesel"\nversion="2.4.1"\n{source}\n'
+    rows, violations = classify_sources(lock, "sqlite-baseline")
+    assert violations == ["diesel"], "source substitution must be reported"
+    assert rows == ["diesel 2.4.1 unexpected"], "never disclose a replacement URL"
 
 
 @pytest.mark.parametrize(

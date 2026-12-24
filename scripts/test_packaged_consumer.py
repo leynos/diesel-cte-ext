@@ -64,42 +64,30 @@ def cargo_command(raw: str) -> list[str]:
     return command
 
 
-def _version_line(
-    command: list[str], args: list[str], env: dict[str, str]
-) -> str:
-    """Return a best-effort tool version line for the diagnostics summary."""
-    try:
-        output = run_bounded(
-            ProcessRequest([*command, *args], Path.cwd(), env),
-            ProcessLimits(timeout_seconds=30),
-        )
-        if output.failure is not None:
-            return f"{args}: unavailable ({output.failure})"
-        result = output.completed
-    except OSError as error:
-        return f"{args}: unavailable ({error})"
-    return (result.stdout or result.stderr).strip()
+def _probe(request: ProcessRequest) -> str:
+    """Read bounded provenance output or report why the command failed."""
+    output = run_bounded(request, ProcessLimits(timeout_seconds=30))
+    if output.failure or output.completed.returncode:
+        reason = output.failure or f"exit {output.completed.returncode}"
+        raise QualificationError(f"{request.argv[0]} probe failed: {reason}")
+    return output.completed.stdout.strip()
 
 
-def _source_tree_state(repo_root: Path, env: dict[str, str]) -> str:
+def _version_line(command: list[str], cwd: Path, env: dict[str, str]) -> str:
+    """Require a version from the selected launcher in the checkout."""
+    version = _probe(ProcessRequest([*command, "--version"], cwd, env))
+    if not version:
+        raise QualificationError(f"{command[0]} returned no version")
+    return version
+
+
+def _source_tree_state(git: list[str], cwd: Path, env: dict[str, str]) -> str:
     """Describe the checkout revision and whether it has local changes."""
-    try:
-        head_output = run_bounded(
-            ProcessRequest(["git", "-C", str(repo_root), "rev-parse", "HEAD"], repo_root, env),
-            ProcessLimits(timeout_seconds=30),
-        )
-        status_output = run_bounded(
-            ProcessRequest(["git", "-C", str(repo_root), "status", "--porcelain"], repo_root, env),
-            ProcessLimits(timeout_seconds=30),
-        )
-        if head_output.failure or status_output.failure:
-            return f"unavailable ({head_output.failure or status_output.failure})"
-        head, status = head_output.completed, status_output.completed
-    except OSError as error:
-        return f"unavailable ({error})"
-    revision = head.stdout.strip() if head.returncode == 0 else "unknown"
-    clean = status.returncode == 0 and not status.stdout.strip()
-    return f"{revision} ({'clean' if clean else 'dirty'})"
+    revision = _probe(ProcessRequest([*git, "rev-parse", "HEAD"], cwd, env))
+    if not revision:
+        raise QualificationError("git returned no revision")
+    status = _probe(ProcessRequest([*git, "status", "--porcelain"], cwd, env))
+    return f"{revision} ({'dirty' if status else 'clean'})"
 
 
 def pinned_channel(repo_root: Path) -> str | None:
@@ -149,7 +137,6 @@ def qualify_consumers(context: ConsumerContext, summary: list[str]) -> None:
     """
     with tempfile.TemporaryDirectory(prefix="diesel-cte-ext-consumers-") as work:
         for case in CASES:
-            (context.diagnostics / case.name).mkdir(exist_ok=True)
             try:
                 selected = qualify_case(context, case, Path(work))
             except QualificationError as error:
@@ -219,15 +206,23 @@ def _consumer_environment(repo_root: Path, environ: Mapping[str, str]) -> dict[s
     return env
 
 
-def _candidate_details(context: ConsumerContext, digest: str) -> list[str]:
-    """Collect provenance from the same toolchain used by the consumers."""
-    env = context.env
+def _publish_archive(diagnostics: Path, manifest: str, digest: str) -> None:
+    """Record the exact packaged manifest and digest before running consumers."""
+    (diagnostics / "package-sha256.txt").write_text(f"{digest}\n", encoding="utf-8")
+    (diagnostics / "archive-manifest.toml").write_text(manifest, encoding="utf-8")
+
+
+def _candidate_details(
+    context: ConsumerContext, digest: str, rustc: list[str], git: list[str]
+) -> list[str]:
+    """Probe the checkout specified by the context with explicit tool commands."""
+    cwd, env = context.repo_root, context.env
     return [
         f"archive: {context.archive}",
         f"sha256: {digest}",
-        f"source-tree: {_source_tree_state(context.repo_root, env)}",
-        f"cargo: {_version_line(context.command, ['--version'], env)}",
-        f"rustc: {_version_line(['rustc'], ['--version'], env)}",
+        f"source-tree: {_source_tree_state(git, cwd, env)}",
+        f"cargo: {_version_line(context.command, cwd, env)}",
+        f"rustc: {_version_line(rustc, cwd, env)}",
     ]
 
 
@@ -268,13 +263,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         command = cargo_command(args.cargo)
         env = _consumer_environment(repo_root, os.environ)
-        archive, version, name, digest = package_candidate(
+        archive, version, name, manifest, digest = package_candidate(
             repo_root, command, diagnostics, env
         )
+        _publish_archive(diagnostics, manifest, digest)
         context = ConsumerContext(
             repo_root, archive, version, name, target_dir, diagnostics, command, env
         )
-        summary.extend(_candidate_details(context, digest))
+        summary.extend(_candidate_details(context, digest, ["rustc"], ["git"]))
         qualify_consumers(context, summary)
         status = 0
     except (

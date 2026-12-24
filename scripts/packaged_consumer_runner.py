@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from packaged_consumer_archive import inspect_archive, render_manifest
-from packaged_consumer_sources import check_configuration, record_sources
+from packaged_consumer_sources import check_configuration, classify_sources
 import re
 import shlex
 import shutil
@@ -109,7 +109,7 @@ def package_candidate(
     command: list[str],
     diagnostics: Path,
     env: dict[str, str],
-) -> tuple[Path, str, str, str]:
+) -> tuple[Path, str, str, str, str]:
     """Build and inspect the candidate crate archive.
 
     Parameters
@@ -119,14 +119,14 @@ def package_candidate(
     command : list[str]
         Cargo executable and leading arguments.
     diagnostics : pathlib.Path
-        Directory receiving the package log, manifest and archive digest.
+        Directory receiving the Cargo package log.
     env : dict[str, str]
         Environment supplied to the Cargo child process.
 
     Returns
     -------
-    tuple[pathlib.Path, str, str, str]
-        Archive path, package version, package name and SHA-256 digest.
+    tuple[pathlib.Path, str, str, str, str]
+        Archive path, package version, package name, manifest and SHA-256 digest.
 
     Raises
     ------
@@ -159,9 +159,7 @@ def package_candidate(
     if not archive.is_file():
         raise QualificationError(f"cargo package did not create {archive}")
     manifest_text, digest = inspect_archive(archive, name, version)
-    (diagnostics / "package-sha256.txt").write_text(f"{digest}\n", encoding="utf-8")
-    (diagnostics / "archive-manifest.toml").write_text(manifest_text, encoding="utf-8")
-    return archive, version, name, digest
+    return archive, version, name, manifest_text, digest
 
 
 @dataclass(frozen=True)
@@ -293,21 +291,38 @@ def qualify_case(
     case_env.pop("CARGO_NET_OFFLINE", None)
     check_configuration(consumer, case_env, context.command)
     runner = CargoRunner(context.command, consumer, case_env)
+    selected = _resolve_and_verify(runner, case, case_diag, context.version)
+    _run_expected_test(runner, case, case_diag)
+    return selected
+
+
+def _resolve_and_verify(
+    runner: CargoRunner, case: CaseSpec, case_diag: Path, version: str
+) -> dict[str, str]:
+    """Resolve once and check sources before inspecting the locked normal tree."""
     runner.run(
         ["generate-lockfile"],
         case_diag / "generate-lockfile.log",
         f"{case.name}: cargo generate-lockfile",
     )
-    record_sources(consumer / "Cargo.lock", case.name, case_diag / "sources.txt")
-    shutil.copy2(consumer / "Cargo.lock", case_diag / "Cargo.lock")
+    lock = runner.cwd / "Cargo.lock"
+    rows, unexpected = classify_sources(lock.read_text(encoding="utf-8"), case.name)
+    # Preserve sanitized evidence even when the policy rejects the graph.
+    (case_diag / "sources.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    if unexpected:
+        raise QualificationError(f"unexpected Cargo sources for {unexpected}")
+    shutil.copy2(lock, case_diag / "Cargo.lock")
     tree_result = runner.run(
         ["tree", "--locked", "--edges", "normal", "--format", "{p}|{f}"],
         case_diag / "tree.log",
         f"{case.name}: cargo tree",
     )
     (case_diag / "normal-tree.txt").write_text(tree_result.stdout, encoding="utf-8")
-    selected = verify_tree(case, parse_tree(tree_result.stdout), context.version)
+    return verify_tree(case, parse_tree(tree_result.stdout), version)
 
+
+def _run_expected_test(runner: CargoRunner, case: CaseSpec, case_diag: Path) -> None:
+    """Require a passing named test as well as a successful Cargo exit."""
     test_result = runner.run(
         ["test", "--locked"],
         case_diag / "test.log",
@@ -320,4 +335,3 @@ def qualify_case(
             f"{case.name}: expected {case.expected_test} to pass; "
             f"see {case_diag / 'test.log'}"
         )
-    return selected

@@ -59,31 +59,28 @@ def check_configuration(consumer: Path, env: dict[str, str], command: list[str])
         _check_config(location / "config.toml")
 
 
-def record_sources(lockfile: Path, case_name: str, report: Path) -> None:
-    """Record all resolved sources and reject unexpected local or remote crates.
+def classify_sources(text: str, case_name: str) -> tuple[list[str], list[str]]:
+    """Classify lockfile sources without publishing arbitrary URLs.
 
     Parameters
     ----------
-    lockfile : Path
-        Newly generated resolver output.
+    text : str
+        Cargo lockfile contents.
     case_name : str
         Fixture suffix identifying the sole local consumer.
-    report : Path
-        Per-case diagnostic file owned by the caller.
+
+    Returns
+    -------
+    tuple[list[str], list[str]]
+        Sanitized diagnostic rows and names violating the source policy.
 
     Raises
     ------
-    QualificationError
-        If any third-party dependency did not resolve from crates.io.
+    tomllib.TOMLDecodeError
+        If the lockfile is malformed.
+    KeyError
+        If required package fields are missing.
     """
-    lines, unexpected = _classify_sources(lockfile.read_text(encoding="utf-8"), case_name)
-    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    if unexpected:
-        raise QualificationError(f"unexpected Cargo sources for {unexpected}")
-
-
-def _classify_sources(text: str, case_name: str) -> tuple[list[str], list[str]]:
-    """Return safe diagnostic rows and all packages violating source policy."""
     packages = tomllib.loads(text)["package"]
     lines = []
     unexpected = []

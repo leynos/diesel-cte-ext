@@ -155,26 +155,84 @@ def test_materialize_consumer_rejects_existing_lockfile(
     assert not consumer_context.diagnostics.exists(), "no manifest should be recorded"
 
 
-def test_qualify_case_requires_expected_successful_test(
-    consumer_context: ConsumerContext, tmp_path: Path
-) -> None:
-    """A successful process that ran no matching test cannot qualify the package."""
+@pytest.fixture
+def fake_consumer(consumer_context: ConsumerContext, tmp_path: Path) -> ConsumerContext:
+    """Record each Cargo invocation and emit a configurable lockfile source."""
     fake = tmp_path / "cargo.py"
-    fake.write_text("""import pathlib, sys
+    fake.write_text(r'''import os, pathlib, sys
+with open(os.environ["CALLS"], "a") as log:
+    print(*sys.argv[1:], file=log)
 if sys.argv[1] == "generate-lockfile":
-    pathlib.Path("Cargo.lock").write_text('[[package]]\\nname="diesel"\\nversion="2.4.1"\\nsource="registry+https://github.com/rust-lang/crates.io-index"\\n')
+    source = os.environ.get("SOURCE", "registry+https://github.com/rust-lang/crates.io-index")
+    pathlib.Path("Cargo.lock").write_text(f'[[package]]\nname="diesel"\nversion="2.4.1"\nsource="{source}"\n')
 elif sys.argv[1] == "tree":
-    print("diesel-cte-ext v0.4.0|sqlite\\ndiesel v2.4.1|sqlite\\nlibsqlite3-sys v0.40.0|pkg-config")
+    print("diesel-cte-ext v0.4.0|sqlite\ndiesel v2.4.1|sqlite\nlibsqlite3-sys v0.40.0|pkg-config")
 elif sys.argv[1] == "test":
     print("test unrelated_test ... ok")
-""")
-    context = replace(consumer_context, command=[sys.executable, str(fake)])
+''')
+    return replace(
+        consumer_context,
+        command=[sys.executable, str(fake)],
+        env={**consumer_context.env, "CALLS": str(tmp_path / "calls")},
+    )
+
+
+def test_qualify_case_requires_expected_successful_test(fake_consumer: ConsumerContext) -> None:
+    """A successful process that ran no matching test cannot qualify the package."""
+    summary: list[str] = []
     with pytest.raises(
         QualificationError,
         match="expected tests::recursive_sequence_returns_rows to pass",
     ):
-        qualify_case(context, CASES[0], tmp_path / "work")
-    log = context.diagnostics / CASES[0].name / "test.log"
+        cli.qualify_consumers(fake_consumer, summary)
+    assert summary[0].startswith(f"{CASES[0].name}: FAIL"), summary
+    log = fake_consumer.diagnostics / CASES[0].name / "test.log"
     assert "test unrelated_test ... ok" in log.read_text(), (
         "the failure must follow a successful test process"
     )
+
+
+@pytest.mark.parametrize(
+    "stage,reason,commands",
+    [
+        ("config", "overrides", []),
+        ("lock", "unexpected Cargo sources", ["generate-lockfile"]),
+    ],
+)
+def test_qualify_case_stops_on_substitution(
+    fake_consumer: ConsumerContext, stage: str, reason: str, commands: list[str]
+) -> None:
+    """Reject overrides before resolution and unexpected sources before tree or test."""
+    calls = Path(fake_consumer.env["CALLS"])
+    calls.touch()
+    if stage == "config":
+        home = Path(fake_consumer.env["CARGO_HOME"])
+        home.mkdir()
+        (home / "config.toml").write_text('[patch.crates-io]\ndiesel={path="alternate"}')
+    else:
+        fake_consumer.env["SOURCE"] = "git+https://example.org/diesel"
+    with pytest.raises(QualificationError, match=reason):
+        qualify_case(fake_consumer, CASES[0], calls.parent / "work")
+    assert calls.read_text().splitlines() == commands, "Cargo ran beyond the failed check"
+    if stage == "lock":
+        report = fake_consumer.diagnostics / CASES[0].name / "sources.txt"
+        assert report.read_text() == "diesel 2.4.1 unexpected\n", report
+
+
+def test_candidate_probes_use_checkout(consumer_context: ConsumerContext) -> None:
+    """Build the provenance lines from injected commands in the requested checkout."""
+    (consumer_context.repo_root / "probe-marker").touch()
+    probe = [sys.executable, "-c", """import pathlib, sys
+assert pathlib.Path("probe-marker").is_file(), "probe must run at checkout root"
+if sys.argv[2] == "rev-parse":
+    print("abc123")
+elif sys.argv[2] == "--version":
+    print(sys.argv[1], "1.88")
+"""]
+    context = replace(consumer_context, command=[*probe, "cargo"])
+    lines = cli._candidate_details(context, "digest", [*probe, "rustc"], [*probe, "git"])
+    assert lines[-3:] == [
+        "source-tree: abc123 (clean)", "cargo: cargo 1.88", "rustc: rustc 1.88"
+    ], lines
+    with pytest.raises(QualificationError, match="probe failed: exit 9"):
+        cli._candidate_details(context, "digest", [sys.executable, "-c", "raise SystemExit(9)"], [*probe, "git"])

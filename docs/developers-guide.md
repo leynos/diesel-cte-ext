@@ -462,8 +462,14 @@ On Linux the gate drains both child process streams concurrently, retaining at
 most 256 KiB per stream. An overflow or timeout fails the Cargo command and
 triggers cleanup of its process group. The gate never validates a truncated
 dependency tree. Each Cargo command has four hours to finish, including pipe
-draining. Metadata probes have 30 seconds. Cleanup has a separate five-second
-allowance.
+draining. Each Git or toolchain probe runs from the checkout with a 30-second
+limit. A failed probe stops qualification so the report never presents missing
+provenance as a successful run. Cleanup has a separate five-second allowance.
+
+The command-line entry point publishes the packaged manifest and digest before
+probing the checkout. Each case then materializes a workspace, verifies the
+resolved sources and normal tree, and runs its named test. The resolution step
+saves sanitized source rows before rejecting any unexpected packages.
 
 Each invocation gives Cargo a private package output directory under
 `target/packaged-consumer/archive-*`. The digest and all extractions use the
