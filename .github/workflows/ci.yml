@@ -207,6 +207,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes tzdata
+      - name: Warm trybuild for coverage
+        if: github.event_name == 'pull_request'
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          make fetch-locked
+          cargo test --workspace --locked --offline --test trybuild
       # Pull requests only: main's push is measured by coverage-main.yml, the
       # one workflow that writes the ratchet baseline. The lane publishes no
       # artefact and never contacts CodeScene.

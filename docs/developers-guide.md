@@ -612,6 +612,15 @@ holds the build shape (features, profile, target); `TEST_FLAGS` only selects
 tests (a name, `--`) and never reaches the warm-up, so a selection cannot fail
 it or select nothing.
 
+The two coverage jobs warm the same nested target directory before measurement.
+They run `make fetch-locked` and then
+`cargo test --workspace --locked --offline --test trybuild` with
+`RUSTFLAGS=-D warnings`. This matches the coverage jobs' default features, host
+target and debug profile without the Makefile's all-feature selection or Linux
+linker override. The outer coverage binary is instrumented separately. The
+nested builds use trybuild's own compiler flags and `target/tests/trybuild` in
+both steps.
+
 The `prepare-pg-worker` recipe is an orchestration wrapper around two
 repository-internal scripts with explicit inputs and outputs. The query unit,
 `scripts/resolve_pgtestkit_version.sh`, requires a single `pgtestkit` version
