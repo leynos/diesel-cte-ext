@@ -9,12 +9,11 @@ import shlex
 import shutil
 import subprocess
 import tarfile
-import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from packaged_consumer_process import ProcessRequest, run_bounded
+from packaged_consumer_process import ProcessOutput, ProcessRequest, run_bounded
 
 from packaged_consumer_checks import (
     MAX_LOG_BYTES,
@@ -57,6 +56,10 @@ class CargoRunner:
     cwd: Path
     env: dict[str, str]
 
+    def _execute(self, args: list[str]) -> ProcessOutput:
+        """Capture a bounded result without interpreting the exit status."""
+        return run_bounded(ProcessRequest([*self.command, *args], self.cwd, self.env))
+
     def run(
         self, args: list[str], log_path: Path, label: str
     ) -> subprocess.CompletedProcess[str]:
@@ -84,17 +87,9 @@ class CargoRunner:
         OSError
             If the process cannot start or the log cannot be created or written.
         """
-        argv = [*self.command, *args]
-        output = run_bounded(ProcessRequest(argv, self.cwd, self.env))
+        output = self._execute(args)
+        _save_log(log_path, self.cwd, output)
         result = output.completed
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        log_path.write_text(
-            bounded(
-                _log_text(argv, self.cwd, result)
-                + f"\ncollection failure: {output.failure}\n",
-                MAX_LOG_BYTES,
-            ), encoding="utf-8"
-        )
         if output.failure is not None or result.returncode != 0:
             detail = bounded(f"{result.stdout}\n{result.stderr}", 16 * 1024)
             raise QualificationError(
@@ -104,29 +99,80 @@ class CargoRunner:
         return result
 
 
+def _save_log(path: Path, cwd: Path, output: ProcessOutput) -> None:
+    """Preserve bounded evidence even for a failed process."""
+    result = output.completed
+    text = _log_text(result.args, cwd, result)
+    text += f"\ncollection failure: {output.failure}\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(bounded(text, MAX_LOG_BYTES), encoding="utf-8")
+
+
+@dataclass(frozen=True)
+class CandidatePackage:
+    """Identify an inspected archive and the evidence derived from its bytes.
+
+    Attributes
+    ----------
+    archive : pathlib.Path
+        Private Cargo package output.
+    version : str
+        Exact package version.
+    name : str
+        Crate name from the checkout.
+    manifest : str
+        Normalized manifest read from the archive.
+    digest : str
+        SHA-256 of the archive.
+    """
+
+    archive: Path
+    version: str
+    name: str
+    manifest: str
+    digest: str
+
+
+def _package_identity(root: Path) -> tuple[str, str]:
+    """Read the expected package name and version before invoking Cargo."""
+    package = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+    return package["name"], package["version"]
+
+
+def _build_archive(runner: CargoRunner, diagnostics: Path) -> None:
+    """Invoke Cargo in the checkout with a private target directory."""
+    runner.run(
+        [
+            "package",
+            "--locked",
+            "--no-verify",
+            "--allow-dirty",
+            "--manifest-path",
+            str(runner.cwd / "Cargo.toml"),
+        ],
+        diagnostics / "package.log",
+        "cargo package",
+    )
+
+
 def package_candidate(
-    repo_root: Path,
-    command: list[str],
-    diagnostics: Path,
-    env: dict[str, str],
-) -> tuple[Path, str, str, str, str]:
+    runner: CargoRunner, diagnostics: Path, package_target: Path
+) -> CandidatePackage:
     """Build and inspect the candidate crate archive.
 
     Parameters
     ----------
-    repo_root : pathlib.Path
-        Checkout containing the manifest and package sources.
-    command : list[str]
-        Cargo executable and leading arguments.
+    runner : CargoRunner
+        Checkout, launcher and base environment.
     diagnostics : pathlib.Path
         Directory receiving the Cargo package log.
-    env : dict[str, str]
-        Environment supplied to the Cargo child process.
+    package_target : pathlib.Path
+        Private, newly allocated target for this invocation.
 
     Returns
     -------
-    tuple[pathlib.Path, str, str, str, str]
-        Archive path, package version, package name, manifest and SHA-256 digest.
+    CandidatePackage
+        Verified archive and its provenance.
 
     Raises
     ------
@@ -135,31 +181,16 @@ def package_candidate(
     QualificationError
         If packaging fails, the archive is missing, or its contract is invalid.
     """
-    manifest = tomllib.loads((repo_root / "Cargo.toml").read_text(encoding="utf-8"))
-    name = manifest["package"]["name"]
-    version = manifest["package"]["version"]
-    packages = repo_root / "target" / "packaged-consumer"
-    packages.mkdir(parents=True, exist_ok=True)
-    package_target = Path(tempfile.mkdtemp(prefix="archive-", dir=packages))
+    name, version = _package_identity(runner.cwd)
     archive = package_target / "package" / f"{name}-{version}.crate"
-    package_env = dict(env)
-    package_env["CARGO_TARGET_DIR"] = str(package_target)
-    CargoRunner(command, repo_root, package_env).run(
-        [
-            "package",
-            "--locked",
-            "--no-verify",
-            "--allow-dirty",
-            "--manifest-path",
-            str(repo_root / "Cargo.toml"),
-        ],
-        diagnostics / "package.log",
-        "cargo package",
-    )
+    if archive.exists():
+        raise QualificationError(f"refusing to reuse existing archive {archive}")
+    env = {**runner.env, "CARGO_TARGET_DIR": str(package_target)}
+    _build_archive(CargoRunner(runner.command, runner.cwd, env), diagnostics)
     if not archive.is_file():
         raise QualificationError(f"cargo package did not create {archive}")
-    manifest_text, digest = inspect_archive(archive, name, version)
-    return archive, version, name, manifest_text, digest
+    manifest, digest = inspect_archive(archive, name, version)
+    return CandidatePackage(archive, version, name, manifest, digest)
 
 
 @dataclass(frozen=True)
@@ -291,34 +322,55 @@ def qualify_case(
     case_env.pop("CARGO_NET_OFFLINE", None)
     check_configuration(consumer, case_env, context.command)
     runner = CargoRunner(context.command, consumer, case_env)
-    selected = _resolve_and_verify(runner, case, case_diag, context.version)
+    _generate_lockfile(runner, case, case_diag)
+    _check_lockfile(consumer / "Cargo.lock", case, case_diag)
+    tree = _normal_tree(runner, case, case_diag)
+    selected = verify_tree(case, parse_tree(tree), context.version)
     _run_expected_test(runner, case, case_diag)
+    selected["rustc"] = _compiler_version(runner, case_diag)
     return selected
 
 
-def _resolve_and_verify(
-    runner: CargoRunner, case: CaseSpec, case_diag: Path, version: str
-) -> dict[str, str]:
-    """Resolve once and check sources before inspecting the locked normal tree."""
+def _generate_lockfile(runner: CargoRunner, case: CaseSpec, case_diag: Path) -> None:
+    """Resolve the consumer independently before inspecting its graph."""
     runner.run(
         ["generate-lockfile"],
         case_diag / "generate-lockfile.log",
         f"{case.name}: cargo generate-lockfile",
     )
-    lock = runner.cwd / "Cargo.lock"
+
+
+def _check_lockfile(lock: Path, case: CaseSpec, case_diag: Path) -> None:
+    """Preserve sanitized evidence before rejecting an unexpected source."""
     rows, unexpected = classify_sources(lock.read_text(encoding="utf-8"), case.name)
-    # Preserve sanitized evidence even when the policy rejects the graph.
     (case_diag / "sources.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
     if unexpected:
         raise QualificationError(f"unexpected Cargo sources for {unexpected}")
     shutil.copy2(lock, case_diag / "Cargo.lock")
+
+
+def _normal_tree(runner: CargoRunner, case: CaseSpec, case_diag: Path) -> str:
+    """Capture only normal dependency edges for independent validation."""
     tree_result = runner.run(
         ["tree", "--locked", "--edges", "normal", "--format", "{p}|{f}"],
         case_diag / "tree.log",
         f"{case.name}: cargo tree",
     )
     (case_diag / "normal-tree.txt").write_text(tree_result.stdout, encoding="utf-8")
-    return verify_tree(case, parse_tree(tree_result.stdout), version)
+    return tree_result.stdout
+
+
+def _compiler_version(runner: CargoRunner, case_diag: Path) -> str:
+    """Let Cargo select rustc with the same launcher, config and child environment."""
+    result = runner.run(
+        ["rustc", "--locked", "--lib", "--", "--version"],
+        case_diag / "rustc.log",
+        "cargo rustc --version",
+    )
+    for line in result.stdout.splitlines():
+        if line.startswith("rustc "):
+            return line
+    raise QualificationError("Cargo did not report the consumer compiler version")
 
 
 def _run_expected_test(runner: CargoRunner, case: CaseSpec, case_diag: Path) -> None:

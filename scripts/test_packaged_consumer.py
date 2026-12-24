@@ -20,7 +20,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 import os
 import shlex
 import sys
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from packaged_consumer_checks import CASES, QualificationError
 from packaged_consumer_process import ProcessLimits, ProcessRequest, run_bounded
-from packaged_consumer_runner import ConsumerContext, package_candidate, qualify_case
+from packaged_consumer_runner import CargoRunner, ConsumerContext, package_candidate, qualify_case
 
 
 def cargo_command(raw: str) -> list[str]:
@@ -118,38 +119,65 @@ def pinned_channel(repo_root: Path) -> str | None:
     return channel if isinstance(channel, str) and channel else None
 
 
-def qualify_consumers(context: ConsumerContext, summary: list[str]) -> None:
-    """Run every independent fixture and append its outcome to a summary.
+@dataclass(frozen=True)
+class CaseResult:
+    """Capture one outcome before formatting it for a human reader.
+
+    Attributes
+    ----------
+    name : str
+        Fixture identifier.
+    versions : dict[str, str]
+        Selected dependencies and compiler on success.
+    error : QualificationError or None
+        First qualification failure, if any.
+    """
+
+    name: str
+    versions: dict[str, str]
+    error: QualificationError | None = None
+
+
+def qualify_consumers(context: ConsumerContext) -> Iterator[CaseResult]:
+    """Run independent consumers in order and stop after the first failure.
 
     Parameters
     ----------
     context : ConsumerContext
         Candidate and output paths shared by all cases.
-    summary : list[str]
-        Mutable report lines owned by the caller.
+
+    Yields
+    ------
+    CaseResult
+        One structured outcome for each attempted consumer.
 
     Raises
     ------
     OSError
         If workspace, Cargo or diagnostic operations fail.
-    QualificationError
-        Immediately when a case fails, after adding its failure to ``summary``.
     """
-    with tempfile.TemporaryDirectory(prefix="diesel-cte-ext-consumers-") as work:
-        for case in CASES:
-            try:
+    for case in CASES:
+        try:
+            with tempfile.TemporaryDirectory(prefix="diesel-cte-ext-consumers-") as work:
                 selected = qualify_case(context, case, Path(work))
-            except QualificationError as error:
-                summary.append(f"{case.name}: FAIL {error}")
-                raise
-            versions = ", ".join(
-                f"{package}={selected[package]}" for package in sorted(selected)
-            )
-            summary.append(f"{case.name}: PASS ({versions})")
+        except QualificationError as error:
+            yield CaseResult(case.name, {}, error)
+            return
+        yield CaseResult(case.name, selected)
+
+
+def _case_line(result: CaseResult) -> str:
+    """Render a case result in stable package order."""
+    if result.error is not None:
+        return f"{result.name}: FAIL {result.error}"
+    versions = ", ".join(
+        f"{key}={value}" for key, value in sorted(result.versions.items())
+    )
+    return f"{result.name}: PASS ({versions})"
 
 
 def prepare_qualification_run(
-    argv: list[str] | None, cargo: str,
+    argv: list[str] | None, cargo: str, default_repo: Path,
 ) -> tuple[argparse.Namespace, Path, Path, Path]:
     """Parse command-line options and allocate run-specific output paths.
 
@@ -159,6 +187,8 @@ def prepare_qualification_run(
         Optional argument vector. ``None`` reads the process command line.
     cargo : str
         Default Cargo launcher from the invocation environment.
+    default_repo : pathlib.Path
+        Checkout used unless overridden by the command line.
 
     Returns
     -------
@@ -174,7 +204,6 @@ def prepare_qualification_run(
         If diagnostics directories cannot be created.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    default_repo = Path(__file__).resolve().parents[1]
     parser.add_argument("--repo-root", type=Path, default=default_repo)
     parser.add_argument("--diagnostics-dir", type=Path, default=None)
     parser.add_argument("--target-dir", type=Path, default=None)
@@ -213,7 +242,7 @@ def _publish_archive(diagnostics: Path, manifest: str, digest: str) -> None:
 
 
 def _candidate_details(
-    context: ConsumerContext, digest: str, rustc: list[str], git: list[str]
+    context: ConsumerContext, digest: str, git: list[str]
 ) -> list[str]:
     """Probe the checkout specified by the context with explicit tool commands."""
     cwd, env = context.repo_root, context.env
@@ -222,15 +251,18 @@ def _candidate_details(
         f"sha256: {digest}",
         f"source-tree: {_source_tree_state(git, cwd, env)}",
         f"cargo: {_version_line(context.command, cwd, env)}",
-        f"rustc: {_version_line(rustc, cwd, env)}",
     ]
 
 
-def _publish_summary(diagnostics: Path, lines: list[str], status: int) -> None:
-    """Keep the saved summary identical to the terminal report."""
-    report = "\n".join(lines)
+def _save_summary(diagnostics: Path, report: str) -> None:
+    """Persist the report before displaying it."""
     (diagnostics / "summary.txt").write_text(report + "\n", encoding="utf-8")
-    print(report, file=sys.stderr if status else sys.stdout)
+
+
+def _package_target(root: Path) -> Path:
+    """Allocate an archive destination that concurrent runs cannot replace."""
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="archive-", dir=root))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -256,23 +288,27 @@ def main(argv: list[str] | None = None) -> int:
         If preparing paths or saving failure diagnostics fails.
     """
     args, repo_root, diagnostics, target_dir = prepare_qualification_run(
-        argv, os.environ.get("CARGO", "cargo")
+        argv, os.environ.get("CARGO", "cargo"), Path(__file__).resolve().parents[1]
     )
     print(f"Diagnostics: {diagnostics}", flush=True)
     summary = ["packaged consumer qualification"]
     try:
         command = cargo_command(args.cargo)
         env = _consumer_environment(repo_root, os.environ)
-        archive, version, name, manifest, digest = package_candidate(
-            repo_root, command, diagnostics, env
-        )
-        _publish_archive(diagnostics, manifest, digest)
+        target = _package_target(repo_root / "target" / "packaged-consumer")
+        package = package_candidate(CargoRunner(command, repo_root, env), diagnostics, target)
+        _publish_archive(diagnostics, package.manifest, package.digest)
         context = ConsumerContext(
-            repo_root, archive, version, name, target_dir, diagnostics, command, env
+            repo_root, package.archive, package.version, package.name,
+            target_dir, diagnostics, command, env,
         )
-        summary.extend(_candidate_details(context, digest, ["rustc"], ["git"]))
-        qualify_consumers(context, summary)
+        summary.extend(_candidate_details(context, package.digest, ["git"]))
         status = 0
+        for result in qualify_consumers(context):
+            summary.append(_case_line(result))
+            if result.error is not None:
+                status = 1
+                break
     except (
         QualificationError,
         OSError,
@@ -282,7 +318,9 @@ def main(argv: list[str] | None = None) -> int:
     ) as error:
         summary.append(f"FAILED: {error}")
         status = 1
-    _publish_summary(diagnostics, summary, status)
+    report = "\n".join(summary)
+    _save_summary(diagnostics, report)
+    print(report, file=sys.stderr if status else sys.stdout)
     return status
 
 

@@ -62,10 +62,10 @@ def test_qualification_paths_preserves_previous_diagnostics(
     if custom_paths:
         diagnostics, target = tmp_path / "reports", tmp_path / "builds"
         argv += ["--diagnostics-dir", str(diagnostics), "--target-dir", str(target)]
-    options, root, first, selected_target = cli.prepare_qualification_run(argv, "cargo")
+    options, root, first, selected_target = cli.prepare_qualification_run(argv, "cargo", tmp_path)
     marker = first / "prior.txt"
     marker.write_text("previous evidence")
-    _, _, second, _ = cli.prepare_qualification_run(argv, "cargo")
+    _, _, second, _ = cli.prepare_qualification_run(argv, "cargo", tmp_path)
     assert root == tmp_path.resolve(), "the consumer must use the selected checkout"
     assert options.cargo == "special-cargo", "the Cargo override must be retained"
     assert first.parent == diagnostics.resolve(), (
@@ -162,13 +162,19 @@ def fake_consumer(consumer_context: ConsumerContext, tmp_path: Path) -> Consumer
     fake.write_text(r'''import os, pathlib, sys
 with open(os.environ["CALLS"], "a") as log:
     print(*sys.argv[1:], file=log)
+selected = sys.argv[1] == "+1.88.0"
+if selected:
+    sys.argv.pop(1)
 if sys.argv[1] == "generate-lockfile":
     source = os.environ.get("SOURCE", "registry+https://github.com/rust-lang/crates.io-index")
     pathlib.Path("Cargo.lock").write_text(f'[[package]]\nname="diesel"\nversion="2.4.1"\nsource="{source}"\n')
 elif sys.argv[1] == "tree":
     print("diesel-cte-ext v0.4.0|sqlite\ndiesel v2.4.1|sqlite\nlibsqlite3-sys v0.40.0|pkg-config")
 elif sys.argv[1] == "test":
-    print("test unrelated_test ... ok")
+    print("test", os.environ.get("TEST_NAME", "unrelated_test"), "... ok")
+elif sys.argv[1] == "rustc":
+    assert sys.argv[2:] == ["--locked", "--lib", "--", "--version"], sys.argv
+    print("rustc 1.88.0" if selected else os.environ.get("RUSTC", "rustc 1.99.1"))
 ''')
     return replace(
         consumer_context,
@@ -179,13 +185,12 @@ elif sys.argv[1] == "test":
 
 def test_qualify_case_requires_expected_successful_test(fake_consumer: ConsumerContext) -> None:
     """A successful process that ran no matching test cannot qualify the package."""
-    summary: list[str] = []
-    with pytest.raises(
-        QualificationError,
-        match="expected tests::recursive_sequence_returns_rows to pass",
-    ):
-        cli.qualify_consumers(fake_consumer, summary)
-    assert summary[0].startswith(f"{CASES[0].name}: FAIL"), summary
+    outcomes = list(cli.qualify_consumers(fake_consumer))
+    assert len(outcomes) == 1, "stop after the first rejected case"
+    result = outcomes[0]
+    assert isinstance(result.error, QualificationError), result
+    assert "expected tests::recursive_sequence_returns_rows to pass" in str(result.error), result
+    assert cli._case_line(result).startswith(f"{CASES[0].name}: FAIL"), result
     log = fake_consumer.diagnostics / CASES[0].name / "test.log"
     assert "test unrelated_test ... ok" in log.read_text(), (
         "the failure must follow a successful test process"
@@ -230,9 +235,35 @@ elif sys.argv[2] == "--version":
     print(sys.argv[1], "1.88")
 """]
     context = replace(consumer_context, command=[*probe, "cargo"])
-    lines = cli._candidate_details(context, "digest", [*probe, "rustc"], [*probe, "git"])
-    assert lines[-3:] == [
-        "source-tree: abc123 (clean)", "cargo: cargo 1.88", "rustc: rustc 1.88"
+    lines = cli._candidate_details(context, "digest", [*probe, "git"])
+    assert lines[-2:] == [
+        "source-tree: abc123 (clean)", "cargo: cargo 1.88"
     ], lines
     with pytest.raises(QualificationError, match="probe failed: exit 9"):
-        cli._candidate_details(context, "digest", [sys.executable, "-c", "raise SystemExit(9)"], [*probe, "git"])
+        cli._candidate_details(context, "digest", [sys.executable, "-c", "raise SystemExit(9)"])
+
+
+@pytest.mark.parametrize(
+    "launcher,override,expected",
+    [
+        ([], {}, "rustc 1.99.1"),
+        ([], {"RUSTC": "rustc 1.90.0"}, "rustc 1.90.0"),
+        (["+1.88.0"], {"RUSTUP_TOOLCHAIN": "stable"}, "rustc 1.88.0"),
+    ],
+)
+def test_consumer_reports_cargo_compiler(
+    fake_consumer: ConsumerContext, launcher: list[str], override: dict[str, str], expected: str
+) -> None:
+    """The consumer launcher selects the compiler even when the default differs."""
+    case = CASES[0]
+    context = replace(
+        fake_consumer,
+        command=[*fake_consumer.command, *launcher],
+        env={**fake_consumer.env, **override, "TEST_NAME": case.expected_test},
+    )
+    versions = qualify_case(context, case, context.repo_root.parent / "work")
+    assert versions["rustc"] == expected, "compiler must follow the consumer launcher"
+    result = cli.CaseResult(case.name, versions)
+    report = cli._case_line(result)
+    cli._save_summary(context.diagnostics, report)
+    assert f"rustc={expected}" in (context.diagnostics / "summary.txt").read_text(), report

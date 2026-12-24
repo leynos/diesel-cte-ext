@@ -339,8 +339,8 @@ def test_wrong_diesel_backend(case: CaseSpec, features: tuple[str, ...]) -> None
 
 def test_package_outputs_are_private(tmp_path: Path) -> None:
     """A second package operation must leave the first archive intact."""
-    from packaged_consumer_runner import package_candidate
-    from test_packaged_consumer import _publish_archive
+    from packaged_consumer_runner import CargoRunner, package_candidate
+    from test_packaged_consumer import _package_target, _publish_archive
 
     (tmp_path / "Cargo.toml").write_text(_manifest())
     template = _archive(tmp_path, _manifest())
@@ -356,10 +356,13 @@ output.mkdir(parents=True, exist_ok=True)
 shutil.copy2(template, output / template.name)
 """)
     command = [sys.executable, str(fake), str(template)]
-    first, _, _, manifest, digest = package_candidate(tmp_path, command, tmp_path, {})
-    second, *_ = package_candidate(tmp_path, command, tmp_path, {})
-    _publish_archive(tmp_path, manifest, digest)
-    assert first != second, "concurrent qualifications must never share an archive"
-    assert hashlib.sha256(first.read_bytes()).hexdigest() == digest, first
-    assert (tmp_path / "package-sha256.txt").read_text().strip() == digest, first
+    runner = CargoRunner(command, tmp_path, {})
+    first = package_candidate(runner, tmp_path, _package_target(tmp_path))
+    second = package_candidate(runner, tmp_path, _package_target(tmp_path))
+    _publish_archive(tmp_path, first.manifest, first.digest)
+    assert first.archive != second.archive, "each run needs a private archive"
+    assert hashlib.sha256(first.archive.read_bytes()).hexdigest() == first.digest, first
+    assert (tmp_path / "package-sha256.txt").read_text().strip() == first.digest, first
     assert (tmp_path / "archive-manifest.toml").read_text() == _manifest(), first
+    with pytest.raises(QualificationError, match="refusing to reuse"):
+        package_candidate(runner, tmp_path, first.archive.parents[1])
