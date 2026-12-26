@@ -1,4 +1,7 @@
-"""Property coverage for bounded diagnostics, version order and Cargo trees."""
+"""Check the pure qualification rules in packaged_consumer_checks.
+
+Generate Unicode diagnostics, version numbers and Cargo tree records with
+Hypothesis to exercise byte limits, numeric ordering and feature aggregation."""
 
 from __future__ import annotations
 

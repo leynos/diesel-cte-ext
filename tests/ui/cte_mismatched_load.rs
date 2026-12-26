@@ -1,4 +1,6 @@
-//! A PostgreSQL recursive query cannot load through a SQLite connection.
+//! Reject a PostgreSQL recursive query loaded on a SQLite connection.
+//!
+//! Let `tests/trybuild.rs` verify that the backend mismatch fails at `load`.
 
 use diesel::{RunQueryDsl, dsl::sql, pg::PgConnection, sql_types::Integer, sqlite::SqliteConnection};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};

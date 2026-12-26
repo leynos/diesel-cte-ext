@@ -1,4 +1,7 @@
-"""Reject dependency substitution before qualifying a packaged consumer."""
+"""Check source policy in packaged_consumer_sources before accepting a graph.
+
+Verify overrides raise packaged_consumer_checks.QualificationError and
+substituted lockfile entries yield sanitized diagnostics for the runner."""
 
 import sys
 from pathlib import Path

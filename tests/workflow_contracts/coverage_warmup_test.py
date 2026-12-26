@@ -1,4 +1,7 @@
-"""Check that each coverage lane prepares the nested default-feature UI build."""
+"""Check the UI build warm-up in ci.yml and coverage-main.yml.
+
+Compare event selection, step order and compiler flags with each coverage
+action so the trybuild fixtures reuse their nested dependency builds."""
 
 from pathlib import Path
 

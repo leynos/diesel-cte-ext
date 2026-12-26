@@ -1,4 +1,9 @@
-"""Run the packaged qualification gate in independent consumer directories."""
+"""Orchestrate independent consumer builds for the CI qualification gate.
+
+Use packaged_consumer_archive to inspect the crate and render fixture manifests.
+Check configuration and lockfiles with packaged_consumer_sources, run Cargo
+through packaged_consumer_process and validate normal trees with
+packaged_consumer_checks before accepting the named tests."""
 
 from __future__ import annotations
 

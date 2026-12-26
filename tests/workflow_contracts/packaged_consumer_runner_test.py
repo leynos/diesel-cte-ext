@@ -1,4 +1,8 @@
-"""Exercise configuration and fixture orchestration without compiling consumers."""
+"""Exercise packaged_consumer_runner and the test_packaged_consumer CLI.
+
+Use real archives and packaged_consumer_archive manifest rendering to test
+fixture isolation. Drive a fake Cargo launcher to verify rejection order,
+compiler selection and the evidence captured for each case."""
 
 from __future__ import annotations
 

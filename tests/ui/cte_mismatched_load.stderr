@@ -1,7 +1,7 @@
 error[E0271]: type mismatch resolving `<SqliteConnection as Connection>::Backend == Pg`
-  --> tests/ui/cte_mismatched_load.rs:17:31
+  --> tests/ui/cte_mismatched_load.rs:19:31
    |
-17 |     let _ = query.load::<i32>(sqlite);
+19 |     let _ = query.load::<i32>(sqlite);
    |                   ----        ^^^^^^ expected `Pg`, found `Sqlite`
    |                   |
    |                   required by a bound introduced by this call

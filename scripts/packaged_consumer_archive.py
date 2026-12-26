@@ -1,4 +1,8 @@
-"""Validate the shipped archive and bind consumer manifests to its extraction."""
+"""Validate the shipped archive and bind consumer manifests to its extraction.
+
+Check package identity and feature wiring for packaged_consumer_runner.
+Report contract violations through packaged_consumer_checks.QualificationError
+before the runner builds a fixture against the extracted crate."""
 
 from __future__ import annotations
 

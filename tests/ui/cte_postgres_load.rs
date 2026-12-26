@@ -1,4 +1,6 @@
-//! Compile the public recursive CTE load path without opening a connection.
+//! Compile a recursive CTE load on a matching PostgreSQL connection.
+//!
+//! Let `tests/trybuild.rs` check the public load bounds without a live database.
 
 use diesel::{RunQueryDsl, dsl::sql, pg::PgConnection, sql_types::Integer};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};

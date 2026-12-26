@@ -1,4 +1,7 @@
-"""Exercise bounded collection through real subprocess pipes and CargoRunner."""
+"""Exercise packaged_consumer_process through real subprocess pipes.
+
+Check output limits, deadlines and cleanup, then verify that CargoRunner
+in packaged_consumer_runner rejects incomplete output and saves bounded logs."""
 
 from __future__ import annotations
 

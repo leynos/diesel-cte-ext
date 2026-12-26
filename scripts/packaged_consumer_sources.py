@@ -1,4 +1,8 @@
-"""Reject Cargo source overrides without replacing the shared package cache."""
+"""Reject dependency substitution while retaining the shared Cargo cache.
+
+Check the child configuration for packaged_consumer_runner before resolution.
+Raise packaged_consumer_checks.QualificationError on overrides and return
+sanitized lockfile rows so the runner can record unexpected sources safely."""
 
 from __future__ import annotations
 
