@@ -1,19 +1,22 @@
 """Check the pure qualification rules in packaged_consumer_checks.
 
+Round-trip packaged_consumer_archive paths through the TOML parser.
 Generate Unicode diagnostics, version numbers and Cargo tree records with
 Hypothesis to exercise byte limits, numeric ordering and feature aggregation."""
 
 from __future__ import annotations
 
 import sys
+import tomllib
 from pathlib import Path
 
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 
 # These scripts are executable helpers rather than an installed Python package.
 # Add their directory before importing the same pure checks used by the gate.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+from packaged_consumer_archive import render_manifest  # noqa: E402
 from packaged_consumer_checks import bounded, parse_tree, version_tuple  # noqa: E402
 
 TRUNCATION_MARKER = "\n... [truncated] ...\n"
@@ -76,3 +79,15 @@ def test_tree_merges_duplicate_features_in_first_appearance_order(
             *(features for name, features, _ in records if name == package.name)
         )
         assert package.features == expected_features, "duplicate features must be unioned"
+
+
+@given(text=st.text(alphabet=st.characters(codec="utf-8", exclude_characters="\0")))
+@example(text='quote"back\\slash\n\x01\x7f🚀')
+def test_rendered_path_preserves_unicode_and_version(text: str) -> None:
+    """TOML escaping must preserve every UTF-8 path and the exact candidate pin."""
+    path = Path("/tmp", text)
+    template = '[dependencies]\ndiesel-cte-ext = { version = "=0.3.0", path = ".." }'
+    manifest = tomllib.loads(render_manifest(template, path, "0.4.0"))
+    dependency = manifest["dependencies"]["diesel-cte-ext"]
+    assert dependency["path"] == path.as_posix(), "the extracted path must round-trip"
+    assert dependency["version"] == "=0.4.0", "the package pin must stay exact"

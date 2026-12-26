@@ -1,5 +1,6 @@
 """Exercise packaged_consumer_runner and the test_packaged_consumer CLI.
 
+Use the consumer_context and fake_consumer fixtures to exercise the runner.
 Use real archives and packaged_consumer_archive manifest rendering to test
 fixture isolation. Drive a fake Cargo launcher to verify rejection order,
 compiler selection and the evidence captured for each case."""

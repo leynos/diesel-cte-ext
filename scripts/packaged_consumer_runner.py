@@ -1,5 +1,6 @@
 """Orchestrate independent consumer builds for the CI qualification gate.
 
+The CLI in scripts/test_packaged_consumer.py calls this runner for each case.
 Use packaged_consumer_archive to inspect the crate and render fixture manifests.
 Check configuration and lockfiles with packaged_consumer_sources, run Cargo
 through packaged_consumer_process and validate normal trees with
