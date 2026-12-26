@@ -52,8 +52,8 @@ mod tests {
         let tree = concat!(
             "app v0.0.0|postgres\n",
             "lib v1.0.0|\n",
-            "diesel v2.3.14|postgres,sqlite\n",
-            "diesel v2.3.14|postgres (*)\n",
+            "diesel v2.4.1|postgres,sqlite\n",
+            "diesel v2.4.1|postgres (*)\n",
             "[build-dependencies]\n",
         );
         let packages = parse_package_tree(tree);

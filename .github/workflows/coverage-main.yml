@@ -61,6 +61,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes tzdata
+      - name: Warm trybuild for coverage
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          make fetch-locked
+          cargo test --workspace --locked --offline --test trybuild
       # The selection is the baseline every pull request's ratchet is measured
       # against, so ci.yml's must match it field for field.
       - name: Generate coverage

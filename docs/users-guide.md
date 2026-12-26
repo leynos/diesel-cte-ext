@@ -15,8 +15,8 @@ suites. Follow the documentation style guide in
 - the `Columns` utilities that keep runtime column names aligned with Diesel's
   compile-time type metadata.
 
-The crate works with SQLite and PostgreSQL backends out of the box. Enable the
-`async` feature when you need `diesel_async` connections.
+The crate works with Diesel 2.4's SQLite and PostgreSQL backends out of the
+box. Enable the `async` feature for `diesel_async` connections.
 
 ## Feature flags
 
@@ -37,20 +37,26 @@ dependency. When it is combined with `postgres` or `sqlite`, the matching
 backend feature enabling `diesel-async` incidentally, through Cargo feature
 unification, should add `async` explicitly.
 
+The optional dependency uses the Diesel 2.4 line (`diesel-async` 0.10). Cargo
+keeps that optional dependency's Diesel requirement in the resolve graph even
+when a synchronous build omits `diesel-async` from its normal dependency tree,
+so keeping the two dependencies aligned lets fresh synchronous consumers
+require Diesel `~2.4.0` without a resolver conflict. The choice and its
+consequences are recorded in
+[ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
+
 ### Selecting a single backend
 
 Use `default-features = false` with the backend you need. The published 0.3.0
 release predates this selection: it still enables both backends through
 `diesel-async`, so a `version = "0.3"` requirement can resolve to the old
-behaviour. Until the first release that contains issue #204, depend on the
-repository and pin `rev` to the revision you validated, as the examples below
-do; replace the Git source with a caret requirement on that release once it
-exists. PostgreSQL-only:
+behaviour. The v0.4.0 release adds the independent features and the Diesel 2.4
+and Rust 1.88 requirement; before it is published, pin a validated revision of
+the release candidate. PostgreSQL-only:
 
 ```toml
 [dependencies.diesel-cte-ext]
-git = "https://github.com/leynos/diesel-cte-ext"
-rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+version = "0.4"
 default-features = false
 features = ["postgres"]
 ```
@@ -59,8 +65,7 @@ SQLite-only:
 
 ```toml
 [dependencies.diesel-cte-ext]
-git = "https://github.com/leynos/diesel-cte-ext"
-rev = "f5ed01e98e9fd508ba761444a12ee70ebf5aec9c"
+version = "0.4"
 default-features = false
 features = ["sqlite"]
 ```
@@ -68,17 +73,20 @@ features = ["sqlite"]
 Add `"async"` to either list when the consumer also needs `diesel_async`
 connections for that backend. Consumers upgrading from 0.3.0 should follow the
 [migration guide](v0-4-0-migration-guide.md). The rationale and rejected
-alternatives are recorded in
-[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md).
+alternatives for the backend split are recorded in
+[ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md), and the
+Diesel 2.4 and `diesel-async` 0.10 upgrade is recorded in
+[ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
 
 ## Minimum supported Rust version
 
-`diesel-cte-ext` declares `rust-version = "1.86"` in `Cargo.toml`: the lowest
-Rust release that builds the library with its locked dependencies. A project
-that depends on the crate needs a toolchain of at least that release. Release
-notes record any change to the floor. The repository's CI checks the library on
-that toolchain, and the contributor toolchain pinned in `rust-toolchain.toml`
-is a separate, newer release (see the developer guide).
+`diesel-cte-ext` declares `rust-version = "1.88"` in `Cargo.toml`: the lowest
+Rust release that builds the library with its locked dependencies (Diesel 2.4
+and `diesel-async` 0.10 both require Rust 1.88). A project that depends on the
+crate needs a toolchain of at least that release. Release notes record any
+change to the floor. The repository's CI checks the library on that toolchain,
+and the contributor toolchain pinned in `rust-toolchain.toml` is a separate,
+newer release (see the developer guide).
 
 The examples in this document assume the default feature set (`sqlite` +
 `postgres`); the asynchronous snippets also need `async`. Consumers selecting a

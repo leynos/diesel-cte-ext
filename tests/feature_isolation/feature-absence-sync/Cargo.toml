@@ -10,7 +10,7 @@ publish = false
 # off.
 [dependencies]
 diesel = { version = "2", features = ["postgres", "sqlite"] }
-diesel-async = { version = "0.9", default-features = false, features = [
+diesel-async = { version = "0.10", default-features = false, features = [
     "postgres",
     "sqlite",
     "tokio",

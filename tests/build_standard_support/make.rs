@@ -19,6 +19,7 @@ const DEVELOPMENT_TARGETS: &[&str] = &[
     "build",
     "prepare-pg-worker",
     "test-workflow-contracts",
+    "test-packaged-consumer",
 ];
 /// Makefile targets that measure or ship, so every command assigns `RUSTFLAGS`
 /// and none carries a standard flag.
