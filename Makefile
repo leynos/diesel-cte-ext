@@ -30,7 +30,7 @@ MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 NIXIE ?= nixie
 WHITAKER ?= whitaker
-# Every uv call but the spelling builder's goes through the vendored helper,
+# Every uv call except spelling and release tooling goes through the vendored helper,
 # which cleans the environment, uses the global uv cache, runs offline first and
 # goes online at most once. The builder runs directly at its release tag,
 # because the spelling baseline requires that form and the helper accepts only
@@ -103,7 +103,7 @@ prepare-nested-builds: fetch-locked ## Pay for trybuild's nested builds before t
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --no-run --all-targets $(WARM_FLAGS) $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --test trybuild $(WARM_FLAGS) $(BUILD_JOBS)
 
-test: prepare-pg-worker prepare-nested-builds ## Run tests with warnings treated as errors
+test: prepare-pg-worker prepare-nested-builds test-documentation-contracts ## Run tests with warnings treated as errors
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(TEST_FLAGS) $(BUILD_JOBS)
 
 test-postgres: prepare-pg-worker ## Run PostgreSQL integration tests outside the coverage cfg
@@ -211,3 +211,43 @@ yamllint: ## Lint every tracked YAML file strictly
 
 actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
 	$(ACTIONLINT)
+
+.PHONY: package-crates install-lading publish-check publish-crates
+# Use the locked Git revision even on a fresh runner. Sync before requesting
+# credentials and invoke the installed binary directly during publication.
+LADING := tools/lading/.venv/bin/lading
+EXPECTED_DIGESTS ?=
+
+package-crates: ## Verify the single crate from a clean checkout
+	RUSTFLAGS="$${RUSTFLAGS-}" $(CARGO) package --locked -p diesel-cte-ext
+
+install-lading: ## Install the pinned release tool before authentication
+	uv sync --python 3.14 --project tools/lading --locked
+
+publish-check: install-lading ## Rehearse without uploading
+	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING) publish --workspace-root . --forbid-dirty \
+		$(if $(strip $(EXPECTED_DIGESTS)),--expect-digests "$(EXPECTED_DIGESTS)")
+
+publish-crates: ## Upload only the qualified archive in the protected job
+	$(if $(strip $(EXPECTED_DIGESTS)),,$(error publish-crates requires EXPECTED_DIGESTS))
+	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING) publish --workspace-root . --live \
+		--forbid-dirty --skip-preflight --expect-digests "$(EXPECTED_DIGESTS)"
+
+.PHONY: prepare-documentation-contracts test-documentation-contracts
+
+prepare-documentation-contracts: fetch-locked prepare-pg-worker ## Generate and warm tests loaded directly from maintained documentation
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) build --examples --locked --offline
+	$(PYTHON) scripts/test_documentation_contracts.py --prepare
+	$(CARGO) fetch --manifest-path target/documentation-contracts/Cargo.toml
+	@for manifest in target/documentation-contracts/consumers/*/Cargo.toml; do \
+		$(CARGO) fetch --manifest-path "$$manifest" || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }; \
+		CARGO_TARGET_DIR="$(CURDIR)/target/documentation-contracts/target" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) check --manifest-path "$$manifest" --locked --offline || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }; \
+	done
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path target/documentation-contracts/Cargo.toml --locked --offline --no-run || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }
+
+test-documentation-contracts: prepare-documentation-contracts ## Execute the documentation semantic contracts offline
+	$(PYTHON) scripts/test_documentation_contracts.py --check
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path target/documentation-contracts/Cargo.toml --locked --offline || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run --offline --locked --example sqlite_fibonacci
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run --offline --locked --example sqlite_directory
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run --offline --locked --example sqlite_dsl_recursive
