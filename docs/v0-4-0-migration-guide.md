@@ -30,6 +30,7 @@ _Table 1: Obligations when moving from v0.3.0 to v0.4.0._
 
 ### Before
 
+<!-- tested-example: migration-before-async -->
 ```toml
 [dependencies]
 diesel-cte-ext = { version = "0.3", features = ["postgres"] }
@@ -37,6 +38,7 @@ diesel-cte-ext = { version = "0.3", features = ["postgres"] }
 
 ### After
 
+<!-- tested-example: migration-after-async -->
 ```toml
 [dependencies.diesel-cte-ext]
 version = "0.4"
@@ -47,6 +49,7 @@ features = ["postgres", "async"]
 
 ### Before
 
+<!-- tested-example: migration-before-feature -->
 ```toml
 [dependencies]
 diesel-cte-ext = { version = "0.3", features = ["postgres", "diesel-async"] }
@@ -54,6 +57,7 @@ diesel-cte-ext = { version = "0.3", features = ["postgres", "diesel-async"] }
 
 ### After
 
+<!-- tested-example: migration-after-feature -->
 ```toml
 [dependencies.diesel-cte-ext]
 version = "0.4"
@@ -68,6 +72,7 @@ of the release candidate, then use the version requirement below.
 
 ### Before
 
+<!-- tested-example: migration-before-backend -->
 ```toml
 [dependencies]
 diesel-cte-ext = { version = "0.3" }
@@ -75,6 +80,7 @@ diesel-cte-ext = { version = "0.3" }
 
 ### After
 
+<!-- tested-example: migration-after-backend -->
 ```toml
 [dependencies.diesel-cte-ext]
 version = "0.4"
@@ -87,7 +93,8 @@ features = ["postgres"]
 Synchronous `RecursiveCTEExt` implementations for `PgConnection` and
 `SqliteConnection` are unchanged. The default feature set remains
 `["sqlite", "postgres"]`, so existing consumers keep both synchronous backends.
-The public Rust API and feature names do not change.
+The CTE helper signatures remain available. Replace the removed implicit
+`diesel-async` feature with `async` as described above.
 
 ## Dependency and toolchain changes
 

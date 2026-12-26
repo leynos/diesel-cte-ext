@@ -47,6 +47,11 @@ consequences are recorded in
 
 ### Selecting a single backend
 
+Declare Diesel 2.4 directly in the consumer project with the matching backend
+feature. Importing `diesel_async` also requires a direct `diesel-async` 0.10
+dependency with that backend enabled. The examples below select the
+`diesel-cte-ext` integration for that existing Diesel project.
+
 Use `default-features = false` with the backend you need. The published 0.3.0
 release predates this selection: it still enables both backends through
 `diesel-async`, so a `version = "0.3"` requirement can resolve to the old
@@ -54,6 +59,7 @@ behaviour. The v0.4.0 release adds the independent features and the Diesel 2.4
 and Rust 1.88 requirement; before it is published, pin a validated revision of
 the release candidate. PostgreSQL-only:
 
+<!-- tested-example: guide-postgres -->
 ```toml
 [dependencies.diesel-cte-ext]
 version = "0.4"
@@ -63,6 +69,7 @@ features = ["postgres"]
 
 SQLite-only:
 
+<!-- tested-example: guide-sqlite -->
 ```toml
 [dependencies.diesel-cte-ext]
 version = "0.4"
@@ -98,13 +105,14 @@ Use `with_cte` to create a single `WITH` block without a recursive step. Bundle
 the CTE body and the consuming query using `CteParts::new` before passing them
 to the helper.
 
+<!-- tested-example: guide-names -->
 ```rust,no_run
-use diesel::{dsl::sql, sqlite::SqliteConnection, sql_types::Text, RunQueryDsl};
+use diesel::{dsl::sql, sqlite::SqliteConnection, sql_types::Text, Connection, RunQueryDsl};
 use diesel_cte_ext::{CteParts, RecursiveCTEExt};
 
-fn names() -> diesel::QueryResult<Vec<String>> {
+fn names() -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut conn = SqliteConnection::establish(":memory:")?;
-    conn.with_cte(
+    Ok(conn.with_cte(
         "names",
         &["label"],
         CteParts::new(
@@ -112,7 +120,7 @@ fn names() -> diesel::QueryResult<Vec<String>> {
             sql::<Text>("SELECT label FROM names ORDER BY label"),
         ),
     )
-    .load(&mut conn)
+    .load(&mut conn)?)
 }
 ```
 
@@ -123,6 +131,7 @@ step, and final body) to a `RecursiveParts` struct. Each fragment can be a
 normal Diesel query builder expression, so Diesel validates the AST at compile
 time instead of leaving the CTE body as raw SQL.
 
+<!-- tested-example: guide-parents -->
 ```rust,no_run
 use diesel::{allow_tables_to_appear_in_same_query, pg::PgConnection, prelude::*, table};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};
@@ -174,6 +183,7 @@ shown above.
 
 Async connections receive the same helpers once the `async` feature is enabled:
 
+<!-- tested-example: guide-async -->
 ```rust,no_run
 use diesel::{allow_tables_to_appear_in_same_query, prelude::*, table};
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
@@ -228,6 +238,7 @@ whose name and columns match the CTE. Then allow that synthetic CTE table to
 appear beside the base table so Diesel can type-check the join used by the
 recursive step.
 
+<!-- tested-example: guide-dsl -->
 ```rust,no_run
 use diesel::{allow_tables_to_appear_in_same_query, prelude::*, table};
 use diesel_cte_ext::RecursiveParts;
@@ -279,6 +290,7 @@ rejects a searched recursive CTE for SQLite and other non-PostgreSQL backends
 with `QueryBuilderError` instead of emitting unsupported
 `SEARCH ... BY ... SET` syntax.
 
+<!-- tested-example: guide-search -->
 ```rust,no_run
 use diesel::{dsl::sql, pg::PgConnection, sql_types::Integer, RunQueryDsl};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts, SearchStyle};
@@ -308,8 +320,8 @@ both the runtime names and the tuple of Diesel column types. Use
 `table_columns!` to refer to a Diesel table definition and capture every column
 in declaration order.
 
+<!-- tested-example: guide-columns -->
 ```rust
-use diesel::{prelude::*, sql_types::Integer};
 use diesel_cte_ext::{columns, table_columns, Columns};
 
 diesel::table! {
@@ -319,9 +331,9 @@ diesel::table! {
     }
 }
 
-const MANAGER_COLUMNS: Columns<(employees::id, employees::manager_id)> =
+let manager_columns: Columns<(employees::id, employees::manager_id)> =
     columns!(employees::id, employees::manager_id);
-const FULL_TABLE: Columns<employees::table> = table_columns!(employees::table);
+let full_table = table_columns!(employees::table);
 ```
 
 ## Macro helpers for inline fragments
@@ -331,6 +343,7 @@ expressions before passing them into `RecursiveParts::new`. The macros keep the
 fragments strongly typed whilst avoiding manual `QueryPart` construction and
 make the exported helpers more visible when developers scan the module surface.
 
+<!-- tested-example: guide-fragments -->
 ```rust,no_run
 use diesel::{dsl::sql, sql_types::Integer};
 use diesel_cte_ext::{RecursiveParts, cte_query, seed_query, step_query};

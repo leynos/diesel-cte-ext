@@ -23,8 +23,10 @@ and async Diesel connections.
 
 Add the crate to your `Cargo.toml`:
 
+<!-- tested-example: readme-dependency -->
 ```toml
 [dependencies]
+diesel = { version = "2.4", default-features = false, features = ["postgres"] }
 diesel-cte-ext = { version = "0.4", default-features = false, features = [
     "postgres",
 ] }
@@ -32,6 +34,7 @@ diesel-cte-ext = { version = "0.4", default-features = false, features = [
 
 Build a recursive query:
 
+<!-- tested-example: readme-series -->
 ```rust,no_run
 use diesel::{dsl::sql, pg::PgConnection, sql_types::Integer, RunQueryDsl};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};
@@ -53,6 +56,7 @@ fn five_high(mut conn: PgConnection) -> diesel::QueryResult<Vec<i32>> {
 Use `with_recursive_not_all` when you want recursive deduplication at the CTE
 level (`UNION`) instead of `UNION ALL`:
 
+<!-- tested-example: readme-graph -->
 ```rust,no_run
 use diesel::{dsl::sql, pg::PgConnection, sql_types::Integer, RunQueryDsl};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};
@@ -74,6 +78,7 @@ fn reachable(mut conn: PgConnection) -> diesel::QueryResult<Vec<i32>> {
 Wrap Diesel expressions for the seed, step, or body fragments using the macro
 helpers when you need to inline SQL snippets:
 
+<!-- tested-example: readme-fragments -->
 ```rust,no_run
 use diesel::{dsl::sql, sql_types::Integer};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts, cte_query, seed_query, step_query};
@@ -92,6 +97,7 @@ advanced builder patterns.
 
 Run the ready-to-go examples after enabling the relevant backend feature:
 
+<!-- tested-example: readme-examples -->
 ```bash
 cargo run --example sqlite_fibonacci
 cargo run --example sqlite_directory
@@ -107,6 +113,7 @@ rather than raw SQL fragments.
 This repository ships a `Makefile` that drives formatting, linting, and tests
 with the strict flags configured in `Cargo.toml`:
 
+<!-- tested-example: readme-gates -->
 ```bash
 make check-fmt
 make lint
@@ -115,7 +122,7 @@ make test
 
 `make lint` first runs `make interrogate`, which needs
 [`uv`](https://docs.astral.sh/uv/) and requires a docstring on every Python
-definition under `tests`.
+definition under `scripts` and `tests`.
 
 The library requires Rust 1.88 for Diesel 2.4, including synchronous builds.
 
