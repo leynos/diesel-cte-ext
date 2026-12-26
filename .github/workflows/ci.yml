@@ -76,6 +76,11 @@ jobs:
           # api.github.com; shared runner IPs hit unauthenticated rate limits.
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-postgres
+      - name: Test documentation contracts
+        env:
+          TZDIR: /usr/share/zoneinfo
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make test-documentation-contracts
   # The downstream fixtures prove that selecting one backend does not pull in
   # the other, and that `diesel-async` appears only when `async` is selected.
   # They are a separate workspace with their own lockfile, so this job exists

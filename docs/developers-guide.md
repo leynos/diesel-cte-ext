@@ -788,3 +788,45 @@ change what the lint reports). CI installs the same pinned versions with the
 `install-yaml-lint` action of `leynos/shared-actions` before it runs
 `make lint`. The `YAMLLINT` and `ACTIONLINT` variables name the commands when
 they are not on `PATH`.
+
+## Executable documentation
+
+Run `make test-documentation-contracts` to check the README, users' guide and
+migration guide. The normal `make test` gate includes it. The PostgreSQL CI job
+runs it outside coverage on the same host as the embedded database tests.
+
+Place a unique marker such as `<!-- tested-example: guide-names -->` before
+each top-level backtick fence. Register the identifier in
+`scripts/documentation_contracts/registry.py`. Use a lower-case letter first,
+then lower-case letters or digits, with single hyphens between words.
+Unsupported fences, unknown identifiers and entries left behind after an
+example is removed fail the gate.
+
+The loader reads the maintained Markdown on each run. Historical TOML preserves
+the old feature selections for comparison. Current declarations must select the
+documented backend and async settings. Bash examples map to fixed invocations.
+The gate never evaluates Markdown as shell input.
+
+The preparation target generates a consumer under
+`target/documentation-contracts`, fetches dependencies and warms the test
+binary before the offline run. Extend the driver in
+`scripts/documentation_contracts/rust.py` when adding a Rust example. Execute
+queries against in-memory SQLite or temporary PostgreSQL databases. For
+fragment constructors without a terminating recursive step, check SQL
+generation because executing them would recurse indefinitely. Add a negative
+control in `tests/workflow_contracts` that changes the maintained input and
+demonstrates the failure.
+
+## Release tooling
+
+Follow the [release procedure](releasing-crates.md) and
+[ADR 0007](adrs/adr-0007-bind-trusted-publication-to-a-qualified-archive.md).
+The release targets use the pinned stable toolchain and its default backend.
+They preserve inherited `RUSTFLAGS`, assigning an empty value when absent to
+use the platform linker without adding development flags. Lading runs from a
+locked Python 3.14 environment. The explicit `uv sync --locked` step can fetch
+its pinned Git dependency on a clean runner before authentication. Only the
+publication job invokes the installed tool with `--live`. Keep the single-crate
+identity and registry decisions in `scripts/release/release_candidate.py`. The
+Make targets own Cargo and Lading invocation, and the tag workflow owns
+credential exchange and job ordering.
