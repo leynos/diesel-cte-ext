@@ -197,8 +197,8 @@ def rehearsal(candidate: dict, report: str) -> None:
     )
 
 
-def main(argv=None) -> int:
-    """Execute a release command and return a nonzero result on refusal."""
+def build_parser() -> argparse.ArgumentParser:
+    """Describe the commands and paths accepted by the release interface."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
@@ -211,43 +211,73 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--report", type=Path)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def check_candidate(args: argparse.Namespace, candidate: dict) -> None:
+    """Compare a freshly packaged archive with the retained candidate."""
+    require(
+        candidate["commit"] == args.commit and candidate["tag"] == args.tag,
+        "candidate commit or tag differs from this run",
+    )
+    path = args.package_directory / filename(candidate)
+    inspect_archive(path, candidate["version"], args.commit)
+    require(
+        digest(path) == candidate["sha256"], "reproduced archive differs from candidate"
+    )
+
+
+def write_digests(args: argparse.Namespace, candidate: dict) -> None:
+    """Write the candidate digest in Lading's expected archive format."""
+    args.output.write_text(f"{candidate['sha256']}  {filename(candidate)}\n")
+
+
+def write_survey(args: argparse.Namespace, candidate: dict) -> None:
+    """Record the registry publication decision in the workflow output file."""
+    action = publication_action(candidate, registry_checksum(candidate))
+    with args.github_output.open("a") as output:
+        output.write(f"action={action}\nversion={candidate['version']}\n")
+
+
+def verify_candidate(args: argparse.Namespace, candidate: dict) -> None:
+    """Check retained archive identity before verifying the public registry."""
+    require(
+        candidate["commit"] == args.commit and candidate["tag"] == args.tag,
+        "verification identity differs from this run",
+    )
+    path = args.candidate.parent / filename(candidate)
+    require(
+        digest(path) == candidate["sha256"], "retained archive differs from candidate"
+    )
+    inspect_archive(path, candidate["version"], args.commit)
+    verify(candidate)
+
+
+def check_rehearsal(args: argparse.Namespace, candidate: dict) -> None:
+    """Validate the Lading report read from the supplied file."""
+    rehearsal(candidate, args.report.read_text())
+
+
+def execute(args: argparse.Namespace) -> None:
+    """Dispatch a parsed command after reading its validated candidate."""
+    if args.command == "record":
+        record(args)
+        return
+    handlers = {
+        "check": check_candidate,
+        "digests": write_digests,
+        "survey": write_survey,
+        "verify": verify_candidate,
+        "check-rehearsal": check_rehearsal,
+    }
+    handlers[args.command](args, read_candidate(args.candidate))
+
+
+def main(argv=None) -> int:
+    """Execute a release command and return a nonzero result on refusal."""
+    args = build_parser().parse_args(argv)
     try:
-        if args.command == "record":
-            record(args)
-            return 0
-        candidate = read_candidate(args.candidate)
-        if args.command == "check":
-            require(
-                candidate["commit"] == args.commit and candidate["tag"] == args.tag,
-                "candidate commit or tag differs from this run",
-            )
-            path = args.package_directory / filename(candidate)
-            inspect_archive(path, candidate["version"], args.commit)
-            require(
-                digest(path) == candidate["sha256"],
-                "reproduced archive differs from candidate",
-            )
-        elif args.command == "digests":
-            args.output.write_text(f"{candidate['sha256']}  {filename(candidate)}\n")
-        elif args.command == "survey":
-            action = publication_action(candidate, registry_checksum(candidate))
-            with args.github_output.open("a") as output:
-                output.write(f"action={action}\nversion={candidate['version']}\n")
-        elif args.command == "verify":
-            require(
-                candidate["commit"] == args.commit and candidate["tag"] == args.tag,
-                "verification identity differs from this run",
-            )
-            path = args.candidate.parent / filename(candidate)
-            require(
-                digest(path) == candidate["sha256"],
-                "retained archive differs from candidate",
-            )
-            inspect_archive(path, candidate["version"], args.commit)
-            verify(candidate)
-        else:
-            rehearsal(candidate, args.report.read_text())
+        execute(args)
     except (ValueError, OSError, KeyError, TypeError, tarfile.TarError) as error:
         print(f"release candidate refused: {error}", file=sys.stderr)
         return 1

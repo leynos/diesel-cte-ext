@@ -14,86 +14,125 @@ from documentation_contracts import registry, rust
 from documentation_contracts.loader import load
 
 
-def validate(root: Path) -> dict:
-    """Require every fence to have a known, tested semantic disposition."""
-    examples = load(root)
+def validate_inventory(examples: dict) -> None:
+    """Require every loaded identifier to have an explicit semantic disposition."""
     expected = (
         set(registry.HISTORICAL)
         | set(registry.MANIFESTS)
         | set(registry.COMMANDS)
         | registry.RUST
     )
-    if set(examples) != expected:
-        unknown = set(examples) - expected
-        if unknown:
-            raise examples[min(unknown)].fail("unknown or untested example identifier")
+    unknown = set(examples) - expected
+    if unknown:
+        raise examples[min(unknown)].fail("unknown or untested example identifier")
+    missing = expected - set(examples)
+    if missing:
+        raise ValueError(f"documentation registry mismatch: missing={missing}")
+
+
+def validate_backend_features(features: dict, backend: str) -> None:
+    """Require the synchronous backend edge and its weak optional async edge."""
+    expected = {f"diesel/{backend}", f"diesel-async?/{backend}"}
+    if set(features[backend]) != expected:
         raise ValueError(
-            f"documentation registry mismatch: missing={expected - set(examples)}"
+            f"Cargo.toml: {backend} must select only its backend and weak async edge"
         )
-    package = tomllib.loads((root / "Cargo.toml").read_text())
+
+
+def validate_package(package: dict) -> None:
+    """Check the package-wide MSRV and independent backend feature contracts."""
     if package["package"]["rust-version"] != "1.88":
         raise ValueError("Cargo.toml: package-wide Rust 1.88 contract changed")
     features = package["features"]
     for backend in ("postgres", "sqlite"):
-        if set(features[backend]) != {f"diesel/{backend}", f"diesel-async?/{backend}"}:
-            raise ValueError(
-                f"Cargo.toml: {backend} must select only its backend and weak async edge"
-            )
-    if (
-        set(features["default"]) != {"sqlite", "postgres"}
-        or "dep:diesel-async" not in features["async"]
-    ):
+        validate_backend_features(features, backend)
+    if set(features["default"]) != {"sqlite", "postgres"}:
         raise ValueError("Cargo.toml: default or async activation contract changed")
+    if "dep:diesel-async" not in features["async"]:
+        raise ValueError("Cargo.toml: default or async activation contract changed")
+
+
+def validate_msrv_documents(root: Path) -> None:
+    """Require the maintained guides to state the checked package MSRV."""
     for name in ("README.md", "docs/users-guide.md", "docs/v0-4-0-migration-guide.md"):
-        text = (root / name).read_text()
-        if "Rust 1.88" not in text:
+        if "Rust 1.88" not in (root / name).read_text():
             raise ValueError(f"{name}: Rust 1.88 MSRV guarantee is missing")
-    for identifier, example in examples.items():
-        if identifier in registry.RUST:
-            if example.language not in ("rust", "rust,no_run"):
-                raise example.fail("expected a compiled Rust example")
-        elif identifier in registry.COMMANDS:
-            validate_commands(root, example)
-        else:
-            validate_manifest(package, example)
+
+
+def require_language(example, allowed: tuple[str, ...], reason: str) -> None:
+    """Keep supported fence languages explicit for each semantic disposition."""
+    if example.language not in allowed:
+        raise example.fail(reason)
+
+
+def validate_example(root: Path, package: dict, example) -> None:
+    """Dispatch one example to its explicitly registered semantic contract."""
+    if example.identifier in registry.RUST:
+        require_language(
+            example, ("rust", "rust,no_run"), "expected a compiled Rust example"
+        )
+        return
+    if example.identifier in registry.COMMANDS:
+        validate_commands(root, example)
+        return
+    validate_manifest(package, example)
+
+
+def validate(root: Path) -> dict:
+    """Require every fence to have a known, tested semantic disposition."""
+    examples = load(root)
+    validate_inventory(examples)
+    package = tomllib.loads((root / "Cargo.toml").read_text())
+    validate_package(package)
+    validate_msrv_documents(root)
+    for example in examples.values():
+        validate_example(root, package, example)
     return examples
+
+
+def parsed_commands(example) -> list[list[str]]:
+    """Parse command words without invoking any extracted shell content."""
+    require_language(example, ("bash",), "expected bash command list")
+    try:
+        return [shlex.split(line) for line in example.body.splitlines() if line.strip()]
+    except ValueError as error:
+        raise example.fail(f"malformed documented command: {error}") from error
+
+
+def validate_make_command(root: Path, example, target: str) -> None:
+    """Ask Make to resolve an allowlisted target without running its recipes."""
+    try:
+        subprocess.run(
+            ["make", "--dry-run", target],
+            cwd=root,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError as error:
+        raise example.fail(f"documented Make target {target} is unavailable") from error
+
+
+def validate_command_target(root: Path, example, command: list[str]) -> None:
+    """Check the maintained executable or Make target owning an allowed command."""
+    if command[0] == "cargo":
+        if not (root / "examples" / (command[-1] + ".rs")).is_file():
+            raise example.fail("documented example target does not exist")
+        return
+    validate_make_command(root, example, command[-1])
 
 
 def validate_commands(root: Path, example) -> None:
     """Parse commands into an allowlisted invocation and inspect owning fixtures."""
-    if example.language != "bash":
-        raise example.fail("expected bash command list")
-    try:
-        commands = [
-            shlex.split(line) for line in example.body.splitlines() if line.strip()
-        ]
-    except ValueError as error:
-        raise example.fail(f"malformed documented command: {error}") from error
+    commands = parsed_commands(example)
     if commands != registry.COMMANDS[example.identifier]:
         raise example.fail("command differs from its controlled execution disposition")
     for command in commands:
-        if command[0] == "cargo":
-            if not (root / "examples" / (command[-1] + ".rs")).is_file():
-                raise example.fail("documented example target does not exist")
-        else:
-            # make parses the actual target without executing arbitrary Markdown.
-            try:
-                subprocess.run(
-                    ["make", "--dry-run", command[-1]],
-                    cwd=root,
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                )
-            except subprocess.CalledProcessError as error:
-                raise example.fail(
-                    f"documented Make target {command[-1]} is unavailable"
-                ) from error
+        validate_command_target(root, example, command)
 
 
-def validate_manifest(package: dict, example) -> None:
-    """Compare parsed dependency declarations with their historical or live role."""
-    if example.language != "toml":
-        raise example.fail("expected TOML dependency declaration")
+def parsed_dependencies(example) -> dict:
+    """Load a TOML dependency table and retain the documented error location."""
+    require_language(example, ("toml",), "expected TOML dependency declaration")
     try:
         manifest = tomllib.loads(example.body)
     except tomllib.TOMLDecodeError as error:
@@ -101,41 +140,55 @@ def validate_manifest(package: dict, example) -> None:
     dependencies = manifest.get("dependencies")
     if not isinstance(dependencies, dict):
         raise example.fail("dependency declarations must form a TOML table")
-    if example.identifier == "readme-dependency":
-        diesel = dependencies.get("diesel", {})
-        if diesel != {
-            "version": "2.4",
-            "default-features": False,
-            "features": ["postgres"],
-        }:
-            raise example.fail("quickstart must declare Diesel 2.4 PostgreSQL directly")
+    return dependencies
+
+
+def validate_quickstart_dependencies(dependencies: dict, example) -> None:
+    """Keep the quickstart's direct Diesel dependency aligned with its examples."""
+    if example.identifier != "readme-dependency":
+        return
+    expected = {"version": "2.4", "default-features": False, "features": ["postgres"]}
+    if dependencies.get("diesel", {}) != expected:
+        raise example.fail("quickstart must declare Diesel 2.4 PostgreSQL directly")
+
+
+def live_dependency_matches(package: dict, identifier: str, dependency: dict) -> bool:
+    """Check a live declaration against the candidate and selected backend."""
+    features, defaults = registry.MANIFESTS[identifier]
+    version = package["package"]["version"]
+    allowed = {"=" + version} if "-" in version else {"0.4", version, "=" + version}
+    if dependency["version"] not in allowed:
+        return False
+    if set(dependency.get("features", [])) != set(features):
+        return False
+    if dependency.get("default-features", True) != defaults:
+        return False
+    return set(features).issubset(package["features"])
+
+
+def dependency_matches(package: dict, identifier: str, dependency: dict) -> bool:
+    """Apply the historical or current dependency contract to a declaration."""
+    if identifier in registry.HISTORICAL:
+        return dependency["version"] == "0.3" and set(
+            dependency.get("features", [])
+        ) == set(registry.HISTORICAL[identifier])
+    return live_dependency_matches(package, identifier, dependency)
+
+
+def validate_manifest(package: dict, example) -> None:
+    """Compare parsed dependency declarations with their historical or live role."""
+    dependencies = parsed_dependencies(example)
+    validate_quickstart_dependencies(dependencies, example)
     try:
-        dependency = manifest["dependencies"]["diesel-cte-ext"]
-        actual_features = dependency.get("features", [])
-        if example.identifier in registry.HISTORICAL:
-            valid = dependency["version"] == "0.3" and set(actual_features) == set(
-                registry.HISTORICAL[example.identifier]
-            )
-        else:
-            features, defaults = registry.MANIFESTS[example.identifier]
-            version = package["package"]["version"]
-            allowed = (
-                {"=" + version} if "-" in version else {"0.4", version, "=" + version}
-            )
-            valid = (
-                dependency["version"] in allowed
-                and set(actual_features) == set(features)
-                and dependency.get("default-features", True) == defaults
-            )
-            valid = valid and all(
-                feature in package["features"] for feature in features
-            )
-        if not valid:
-            raise example.fail(
-                "dependency version, backend, defaults or async migration contract changed"
-            )
+        valid = dependency_matches(
+            package, example.identifier, dependencies["diesel-cte-ext"]
+        )
     except (KeyError, AttributeError, TypeError) as error:
         raise example.fail("missing or malformed dependency declaration") from error
+    if not valid:
+        raise example.fail(
+            "dependency version, backend, defaults or async migration contract changed"
+        )
 
 
 def prepare(root: Path, examples: dict) -> None:

@@ -24,8 +24,8 @@ def workflow(name):
     )
 
 
-def test_credential_boundary():
-    """PR callers can reach packaging only. Publication requires a tag and main."""
+def test_release_triggers():
+    """Publication accepts tags while PRs call the reusable rehearsal."""
     publish = workflow("release.yml")
     package = workflow("release-package.yml")
     dry = workflow("release-dry-run.yml")
@@ -35,18 +35,28 @@ def test_credential_boundary():
     assert set(dry["on"]) == {"pull_request"}, (
         "PR rehearsal must use unprivileged PR trigger"
     )
-    for spec in (package, dry):
-        assert spec["permissions"] == {}, (
-            "read-only workflow must default to no permissions"
+
+
+@pytest.mark.parametrize("name", ["release-package.yml", "release-dry-run.yml"])
+def test_rehearsal_permissions(name):
+    """Every rehearsal job has read-only access and no protected environment."""
+    spec = workflow(name)
+    assert spec["permissions"] == {}, (
+        "read-only workflow must default to no permissions"
+    )
+    for job in spec["jobs"].values():
+        assert job["permissions"] == {"contents": "read"}, (
+            "rehearsal must only read contents"
         )
-        for job in spec["jobs"].values():
-            assert job["permissions"] == {"contents": "read"}, (
-                "rehearsal must only read contents"
-            )
-            assert "environment" not in job, (
-                "PR jobs must never enter a protected environment"
-            )
-            assert job.get("uses", "").endswith("release-package.yml") or "steps" in job
+        assert "environment" not in job, (
+            "PR jobs must never enter a protected environment"
+        )
+        assert job.get("uses", "").endswith("release-package.yml") or "steps" in job
+
+
+def test_upload_prerequisites():
+    """Upload requires the protected environment, OIDC, main, and a candidate."""
+    publish = workflow("release.yml")
     job = publish["jobs"]["publish-crates-io"]
     assert set(job["needs"]) == {"package", "require-main"}, (
         "upload needs qualified candidate and main"
@@ -65,6 +75,11 @@ def test_credential_boundary():
         'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in s.get("run", "")
         for s in main
     )
+
+
+def test_upload_token_timing():
+    """Tools and reproduced bytes must be ready before exchanging a token."""
+    job = workflow("release.yml")["jobs"]["publish-crates-io"]
     steps = job["steps"]
     auth = next(i for i, s in enumerate(steps) if s.get("id") == "auth")
     checked = next(
@@ -79,6 +94,11 @@ def test_credential_boundary():
     assert steps[-1]["env"] == {
         "CARGO_REGISTRY_TOKEN": "${{ steps.auth.outputs.token }}"
     }
+
+
+def test_announcement_and_token_permissions():
+    """Announcement depends on verification and OIDC belongs only to upload."""
+    publish = workflow("release.yml")
     assert publish["jobs"]["github-release"]["needs"] == ["package", "verify-crates-io"]
     for name, other in publish["jobs"].items():
         if name != "publish-crates-io":
@@ -214,6 +234,25 @@ def test_registry_verifies_download(candidate):
         release.verify(candidate, opener)
 
 
+def assert_read_only_call(job, name):
+    """Reject protected environments and crates.io authentication in a PR job."""
+    assert job.get("environment") != "crates-io", name
+    assert not any(
+        "crates-io-auth-action" in step.get("uses", "") for step in job.get("steps", [])
+    ), name
+
+
+def local_workflow_calls(spec, name):
+    """Check each job and return its local reusable workflow dependencies."""
+    calls = []
+    for job in spec["jobs"].values():
+        assert_read_only_call(job, name)
+        call = job.get("uses", "")
+        if call.startswith("./.github/workflows/"):
+            calls.append(Path(call).name)
+    return calls
+
+
 def test_pull_request_call_graph():
     """Follow local workflow calls from every PR trigger, including indirect calls."""
     directory = ROOT / ".github/workflows"
@@ -229,15 +268,7 @@ def test_pull_request_call_graph():
         if name in visited:
             continue
         visited.add(name)
-        for job in specs[name]["jobs"].values():
-            assert job.get("environment") != "crates-io", name
-            assert not any(
-                "crates-io-auth-action" in step.get("uses", "")
-                for step in job.get("steps", [])
-            ), name
-            call = job.get("uses", "")
-            if call.startswith("./.github/workflows/"):
-                pending.append(Path(call).name)
+        pending.extend(local_workflow_calls(specs[name], name))
     assert "release-package.yml" in visited, (
         "PRs must exercise the release packaging workflow"
     )

@@ -23,52 +23,95 @@ class Example:
         return ValueError(f"{self.path}:{self.line}: {self.identifier}: {reason}")
 
 
+def diagnostic(path: str, number: int, reason: str) -> ValueError:
+    """Attach a document location to a parser failure."""
+    return ValueError(f"{path}:{number}: {reason}")
+
+
+def contains_fence(line: str) -> bool:
+    """Recognize fence-like text, including unsupported Markdown containers."""
+    return re.search(r"```|~~~", line) is not None
+
+
+def marker_identifier(line: str, pending: str | None, path: str, number: int) -> str:
+    """Read a marker while rejecting invalid syntax and consecutive markers."""
+    match = MARKER.fullmatch(line)
+    if not match or pending:
+        raise diagnostic(path, number, "malformed or orphaned tested-example marker")
+    return match[1]
+
+
+def validate_opening(opening: str, path: str, number: int) -> None:
+    """Reject languages and Markdown fence structures the contracts do not support."""
+    if opening not in ("```rust", "```rust,no_run", "```toml", "```bash"):
+        raise diagnostic(path, number, "unsupported fence structure or language")
+
+
+def validate_body_line(line: str, path: str, number: int) -> None:
+    """Keep nested fences and markers out of an already open example."""
+    if re.search(r"```|~~~|tested-example", line):
+        raise diagnostic(
+            path, number, "unsupported nested fence or marker inside an example"
+        )
+
+
+def read_fence(
+    lines: list[str], index: int, identifier: str, path: str
+) -> tuple[Example, int]:
+    """Consume one supported fence and return its example and next source index."""
+    opening = lines[index]
+    validate_opening(opening, path, index + 1)
+    body = []
+    for cursor in range(index + 1, len(lines)):
+        line = lines[cursor]
+        if line == "```":
+            example = Example(
+                identifier, opening[3:], "\n".join(body) + "\n", path, index + 1
+            )
+            return example, cursor + 1
+        validate_body_line(line, path, cursor + 1)
+        body.append(line)
+    raise diagnostic(path, len(lines), "unterminated fence or orphaned marker")
+
+
+def require_marker(pending: str | None, path: str, number: int) -> str:
+    """Require a claimed identifier before consuming a fence."""
+    if not pending:
+        raise diagnostic(path, number, "missing tested-example marker")
+    return pending
+
+
+def validate_adjacency(pending: str | None, line: str, path: str, number: int) -> None:
+    """Allow only blank lines between a marker and its fence."""
+    if pending and line.strip():
+        raise diagnostic(path, number, "marker must immediately precede its fence")
+
+
+def scan_line(lines: list[str], index: int, pending: str | None, path: str):
+    """Consume a marker, a complete example, or ordinary document text."""
+    line = lines[index]
+    if "tested-example" in line:
+        return marker_identifier(line, pending, path, index + 1), index + 1, None
+    if contains_fence(line):
+        identifier = require_marker(pending, path, index + 1)
+        example, next_index = read_fence(lines, index, identifier, path)
+        return None, next_index, example
+    validate_adjacency(pending, line, path, index + 1)
+    return pending, index + 1, None
+
+
 def parse(text: str, path: str) -> list[Example]:
     """Parse top-level backtick fences, rejecting ambiguous Markdown containers."""
+    lines = text.splitlines()
     result = []
     pending = None
-    opening = None
-    body = []
-    for number, line in enumerate(text.splitlines(), 1):
-
-        def fail(reason: str, line_number: int = number) -> ValueError:
-            """Attach the active document and line to a parser failure."""
-            return ValueError(f"{path}:{line_number}: {reason}")
-
-        if opening:
-            if line == "```":
-                identifier, _ = pending
-                result.append(
-                    Example(
-                        identifier,
-                        opening,
-                        "\n".join(body) + "\n",
-                        path,
-                        number - len(body) - 1,
-                    )
-                )
-                pending, opening, body = None, None, []
-            elif "```" in line or "~~~" in line or "tested-example" in line:
-                raise fail("unsupported nested fence or marker inside an example")
-            else:
-                body.append(line)
-        elif "tested-example" in line:
-            match = MARKER.fullmatch(line)
-            if not match or pending:
-                raise fail("malformed or orphaned tested-example marker")
-            pending = (match[1], number)
-        elif "```" in line or "~~~" in line:
-            if not pending:
-                raise fail("missing tested-example marker")
-            if line not in ("```rust", "```rust,no_run", "```toml", "```bash"):
-                raise fail("unsupported fence structure or language")
-            opening = line[3:]
-        elif pending and line.strip():
-            raise fail("marker must immediately precede its fence")
-    if opening or pending:
-        raise ValueError(
-            f"{path}:{len(text.splitlines())}: unterminated fence or orphaned marker"
-        )
+    index = 0
+    while index < len(lines):
+        pending, index, example = scan_line(lines, index, pending, path)
+        if example:
+            result.append(example)
+    if pending:
+        raise diagnostic(path, len(lines), "unterminated fence or orphaned marker")
     return result
 
 
