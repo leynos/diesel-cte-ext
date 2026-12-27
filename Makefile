@@ -1,7 +1,7 @@
 .PHONY: help all clean test test-postgres test-feature-isolation prepare-feature-isolation \
 	build release lint typecheck fmt check-fmt markdownlint nixie \
 	fetch-locked prepare-pg-worker prepare-nested-builds spelling \
-	test-prepare-pg-worker test-workflow-contracts interrogate
+	test-prepare-pg-worker test-workflow-contracts interrogate test-packaged-consumer
 
 
 TARGET ?= libdiesel-cte-ext.rlib
@@ -19,6 +19,7 @@ TEST_FLAGS ?= $(CARGO_FLAGS)
 # the warm-up: it would fail it or select nothing.
 WARM_FLAGS ?= $(filter-out --all-targets,$(CARGO_FLAGS))
 MDLINT ?= markdownlint-cli2
+RUSTFMT ?= rustfmt
 # `make fmt` and `make check-fmt` call mdtablefix directly. `--git` selects the
 # Markdown files Git tracks and `--include-untracked` adds the untracked files
 # Git does not ignore, so a new document is formatted before it is staged.
@@ -63,6 +64,12 @@ FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 # Location of repository helper scripts independent of a caller-overridden
 # CURDIR (the worker contract tests point CURDIR at a scratch workspace).
 MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+PACKAGED_CONSUMER_SCRIPT ?= $(CURDIR)/scripts/test_packaged_consumer.py
+PACKAGED_CONSUMER_DIAGNOSTICS ?= $(CURDIR)/target/packaged-consumer/diagnostics
+PACKAGED_CONSUMER_SOURCES = tests/packaged_consumer/sqlite-baseline/src/lib.rs \
+	tests/packaged_consumer/sqlite-bundled/src/lib.rs \
+	tests/packaged_consumer/postgres-baseline/src/lib.rs
+PYTHON ?= python3
 
 # The development build standard (concordat rule `rust-build-defaults`):
 # the mold linker on Linux. The pin is stable, so the nightly-only parallel
@@ -76,7 +83,7 @@ STANDARD_RUSTFLAGS := $(if $(filter Linux,$(BUILD_HOST_OS)),-Clink-arg=-fuse-ld=
 build: target/debug/$(TARGET) ## Build debug binary
 release: target/release/$(TARGET) ## Build release binary
 
-all: check-fmt lint test test-feature-isolation test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
+all: check-fmt lint test test-feature-isolation test-packaged-consumer test-prepare-pg-worker test-workflow-contracts ## Perform a comprehensive check of code
 
 clean: ## Remove build artifacts
 	$(CARGO) clean
@@ -112,6 +119,9 @@ prepare-feature-isolation: prepare-pg-worker ## Build the fixture test targets b
 test-feature-isolation: prepare-feature-isolation ## Prove backend and async features stay independently selectable downstream
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --include-ignored
 
+test-packaged-consumer: ## Qualify fresh resolver-2 consumers against the packaged archive
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(PYTHON) "$(PACKAGED_CONSUMER_SCRIPT)" --repo-root "$(CURDIR)" --diagnostics-dir "$(PACKAGED_CONSUMER_DIAGNOSTICS)" --cargo "$(CARGO)"
+
 prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
 	@set -eu; \
 		version="$$(CARGO="$(CARGO)" bash "$(MAKEFILE_DIR)scripts/resolve_pgtestkit_version.sh" "$(dir $(FEATURE_ISOLATION_MANIFEST))Cargo.lock")"; \
@@ -122,7 +132,7 @@ test-prepare-pg-worker: ## Test pg_worker release installation and version check
 
 test-workflow-contracts: ## Validate the mutation-testing and CodeScene coverage workflow contracts
 	$(CV005_CONTRACTS) check --repository .
-	$(UV_GATE) tool --python 3.13 --from 'pytest==9.2.0' --with 'pyyaml==6.0.3' -- pytest tests/workflow_contracts -q
+	$(UV_GATE) tool --python 3.13 --from 'pytest==9.2.0' --with 'pyyaml==6.0.3' --with 'hypothesis==6.151.9' -- pytest tests/workflow_contracts -q
 
 target/%/$(TARGET): ## Build binary in debug or release mode
 	$(if $(findstring release,$(@)),RUSTFLAGS="$${RUSTFLAGS-}",RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS)") $(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release)
@@ -164,12 +174,14 @@ typecheck: ## Type-check every target with all features enabled
 fmt: ## Format Rust and Markdown sources
 	$(CARGO) fmt --all
 	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all
+	$(RUSTFMT) --edition 2024 $(PACKAGED_CONSUMER_SOURCES)
 	$(MDTABLEFIX) --in-place $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	$(MDLINT) --fix "**/*.md"
 
 check-fmt: ## Verify formatting
 	$(CARGO) fmt --all -- --check
 	$(CARGO) fmt --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" --all -- --check
+	$(RUSTFMT) --edition 2024 --check $(PACKAGED_CONSUMER_SOURCES)
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
 markdownlint: spelling ## Lint Markdown files and enforce repository spelling

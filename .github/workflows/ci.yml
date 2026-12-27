@@ -128,6 +128,36 @@ jobs:
           echo '=== PostgreSQL logs ==='
           find target/pg-embed -name '*.log' \
             -exec sh -c 'echo "== $1"; tail -80 "$1" || true' _ {} \; 2>/dev/null || true
+  # The packaged-consumer gate packages the exact candidate archive and builds
+  # fresh resolver-2 consumers against it. Unlike feature-isolation, it does not
+  # use a checked-in lockfile, so a resolver conflict with Diesel 2.4 fails here.
+  packaged-consumer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          install-mold: 'true'
+      - name: Install native SQLite and PostgreSQL libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libsqlite3-dev libpq-dev pkg-config
+      - name: Test packaged consumers
+        run: make test-packaged-consumer
+      - name: Upload packaged consumer diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packaged-consumer-diagnostics
+          path: target/packaged-consumer/diagnostics
+          if-no-files-found: ignore
   build-test:
     runs-on: ubuntu-latest
     permissions:
@@ -175,6 +205,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes tzdata
+      - name: Warm trybuild for coverage
+        if: github.event_name == 'pull_request'
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          make fetch-locked
+          cargo test --workspace --locked --offline --test trybuild
       # Pull requests only: main's push is measured by coverage-main.yml, the
       # one workflow that writes the ratchet baseline. The lane publishes no
       # artefact and never contacts CodeScene.

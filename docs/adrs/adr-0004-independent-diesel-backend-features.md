@@ -6,6 +6,13 @@ Accepted on 2026-12-08. The `postgres` and `sqlite` features select their
 backend without enabling the optional `diesel-async` dependency or the other
 backend; only `async` enables `diesel-async`.
 
+Amended by ADR-0006 (2026-12-21): the dependency lines moved to Diesel 2.4 and
+`diesel-async` 0.10 and the declared MSRV rose to Rust 1.88 so fresh
+synchronous Diesel 2.4 consumers resolve. The feature wiring and public feature
+names in this decision are unchanged; see
+[ADR 0006](adr-0006-diesel-2-4-and-diesel-async-0-10.md) for the amended
+contract.
+
 ## Date
 
 2026-12-08.
@@ -126,3 +133,15 @@ The crate already treats backend support as a compile-time capability selected
 by Cargo features. Using the resolver's weak and explicit dependency features
 keeps that model, preserves additive feature semantics, and avoids introducing
 a runtime or packaging abstraction for a build-time concern.
+
+## Amendments
+
+- 2026-12-21 (ADR 0006): Raised the dependency lines to Diesel 2.4 and
+  `diesel-async` 0.10 and the declared MSRV to Rust 1.88. Cargo keeps the
+  optional `diesel-async` Diesel requirement in the resolve graph when an
+  enabled feature mentions it weakly, so a fresh synchronous Diesel 2.4
+  consumer could not resolve against `diesel-async` 0.9's `diesel = "~2.3.9"`
+  requirement. The weak backend references, the `async` feature, and the
+  default feature set remain as decided here. The historical requirements above
+  naming Rust 1.86 describe the original decision; the current MSRV is Rust
+  1.88.

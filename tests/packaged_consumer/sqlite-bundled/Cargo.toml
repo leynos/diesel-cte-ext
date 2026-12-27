@@ -1,0 +1,19 @@
+# Fresh resolver-2 consumer that builds the bundled SQLite native library at
+# the reporter's lower bound. The script rewrites the path dependency to the
+# extracted archive in a new temporary directory.
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "packaged-sqlite-bundled"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+diesel = { version = "~2.4.0", default-features = false, features = ["sqlite"] }
+diesel-cte-ext = { version = "=0.4.0", path = "../../..", default-features = false, features = [
+    "sqlite",
+] }
+libsqlite3-sys = { version = "~0.39.0", features = ["bundled"] }

@@ -1,0 +1,17 @@
+error[E0271]: type mismatch resolving `<SqliteConnection as Connection>::Backend == Pg`
+  --> tests/ui/cte_mismatched_load.rs:19:31
+   |
+19 |     let _ = query.load::<i32>(sqlite);
+   |                   ----        ^^^^^^ expected `Pg`, found `Sqlite`
+   |                   |
+   |                   required by a bound introduced by this call
+   |
+   = note: required for `WithRecursive<Pg, (), SqlLiteral<diesel::sql_types::Integer>, SqlLiteral<diesel::sql_types::Integer>, SqlLiteral<diesel::sql_types::Integer>>` to implement `LoadQuery<'_, SqliteConnection, i32>`
+note: required by a bound in `diesel::RunQueryDsl::load`
+  --> $CARGO/diesel-$VERSION/src/query_dsl/mod.rs
+   |
+   |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: LoadQuery<'query, Conn, U>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`

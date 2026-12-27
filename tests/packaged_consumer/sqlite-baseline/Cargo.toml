@@ -1,0 +1,19 @@
+# Fresh resolver-2 consumer used to qualify the packaged archive. The script
+# materializes this fixture in a new temporary directory and rewrites the path
+# dependency to the extracted archive, so no checkout configuration or lockfile
+# affects the resolution.
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "packaged-sqlite-baseline"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+diesel = { version = "~2.4.0", default-features = false, features = ["sqlite"] }
+diesel-cte-ext = { version = "=0.4.0", path = "../../..", default-features = false, features = [
+    "sqlite",
+] }

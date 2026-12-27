@@ -10,6 +10,13 @@ library MSRV, and run PostgreSQL tests in a dedicated pull-request lane.
 
 2026-12-18.
 
+## Amendments
+
+- On 2026-12-21, [ADR 0006](adr-0006-diesel-2-4-and-diesel-async-0-10.md)
+  raised the library MSRV to Rust 1.88 for Diesel 2.4 and `diesel-async` 0.10.
+  The references to Rust 1.86 in the status, context and consequences record
+  the original decision. The library MSRV check now uses Rust 1.88.
+
 ## Context and problem statement
 
 The PostgreSQL integration tests used `pg-embed-setup-unpriv` 0.6.3 and a
