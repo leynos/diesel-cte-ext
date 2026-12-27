@@ -417,6 +417,17 @@ dependency to the extracted archive, then runs Cargo from the consumer
 directory, so the checkout's `.cargo/config.toml` and lockfile cannot affect
 resolution.
 
+The three fixture crates sit outside the workspace, so `cargo fmt --all` skips
+them. Both `make fmt` and `make check-fmt` run `rustfmt --edition 2024` on
+`tests/packaged_consumer/*/src/lib.rs`. The check adds `--check`.
+
+Override `RUSTFMT` (default `rustfmt`) to select the fixture formatter. For
+`make test-packaged-consumer`, `PYTHON` defaults to `python3`,
+`PACKAGED_CONSUMER_SCRIPT` to `$(CURDIR)/scripts/test_packaged_consumer.py`, and
+`PACKAGED_CONSUMER_DIAGNOSTICS` to
+`$(CURDIR)/target/packaged-consumer/diagnostics`. Pass overrides on the Make
+command line.
+
 The gate uses the shared Cargo cache. Configuration checks use the child
 environment's `CARGO_HOME` or the `.cargo` directory under its absolute `HOME`.
 Without either, qualification stops before resolution. The runner rejects a
