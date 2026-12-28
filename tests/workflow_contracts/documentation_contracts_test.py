@@ -56,6 +56,8 @@ def documented_tree(tmp_path: Path) -> Path:
     Path
         Copied repository tree containing documents, Cargo metadata and examples.
     """
+    # Exercise TOML quoting and non-BMP paths in both generated manifests.
+    tmp_path = tmp_path / """team's "café" 🦀"""
     for name in (*DOCUMENTS, "Cargo.toml", "Cargo.lock", "Makefile"):
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -196,7 +198,7 @@ def test_preparation_dependency_paths_resolve_to_the_repository(
     root = Path(".") if relative else documented_tree
     prepare(root, load(root))
     output = documented_tree / "target/documentation-contracts"
-    execution = tomllib.loads((output / "Cargo.toml").read_text())
+    execution = tomllib.loads((output / "Cargo.toml").read_text(encoding="utf-8"))
     manifests = list((output / "consumers").glob("*/Cargo.toml"))
     assert len(manifests) == 6, (
         "all documented dependency declarations must receive a consumer manifest"
@@ -204,7 +206,9 @@ def test_preparation_dependency_paths_resolve_to_the_repository(
     dependencies = [
         execution["dependencies"]["diesel-cte-ext"],
         *(
-            tomllib.loads(manifest.read_text())["patch"]["crates-io"]["diesel-cte-ext"]
+            tomllib.loads(manifest.read_text(encoding="utf-8"))["patch"]["crates-io"][
+                "diesel-cte-ext"
+            ]
             for manifest in manifests
         ),
     ]

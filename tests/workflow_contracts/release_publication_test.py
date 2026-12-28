@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import sys
@@ -17,11 +16,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/release"))
-SPEC = importlib.util.spec_from_file_location(
-    "release_candidate", ROOT / "scripts/release/release_candidate.py"
-)
-release = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(release)
+import release_artifact as artifact
+import release_registry as registry
 
 
 def workflow(name: str) -> dict[str, Any]:
@@ -155,7 +151,7 @@ def test_announcement_and_token_permissions() -> None:
 def candidate() -> dict[str, str]:
     """Return a valid single crate candidate identity."""
     return {
-        "name": release.NAME,
+        "name": registry.NAME,
         "version": "0.4.0-beta1",
         "commit": "a" * 40,
         "tag": "v0.4.0-beta1",
@@ -181,55 +177,28 @@ def test_invalid_identity(
     path = tmp_path / "candidate.json"
     path.write_text(json.dumps(candidate))
     with pytest.raises(ValueError):
-        release.read_candidate(path)
+        artifact.read_candidate(path)
 
 
 def test_recovery(candidate: dict[str, str]) -> None:
     """Only identical published bytes permit interrupted release recovery."""
-    assert release.publication_action(candidate, None) == "publish", (
-        "Expected release.publication_action(candidate, None) == 'publish'"
+    assert registry.publication_action(candidate, None) == "publish", (
+        "Expected registry.publication_action(candidate, None) == 'publish'"
     )
-    assert release.publication_action(candidate, candidate["sha256"]) == "skip", (
-        "Expected release.publication_action(candidate, candidate['sha256']) == 'skip'"
+    assert registry.publication_action(candidate, candidate["sha256"]) == "skip", (
+        "Expected registry.publication_action(candidate, candidate['sha256']) == 'skip'"
     )
     with pytest.raises(ValueError, match="different bytes"):
-        release.publication_action(candidate, "c" * 64)
+        registry.publication_action(candidate, "c" * 64)
     candidate["tag"] = ""
-    assert release.publication_action(candidate, "c" * 64) == "skip", (
-        "Expected release.publication_action(candidate, 'c' * 64) == 'skip'"
-    )
-
-
-@pytest.mark.parametrize(
-    "result",
-    [
-        "unverified",
-        "",
-        "verified (dry-run publish archive matches)\n- unexpected: verified",
-    ],
-)
-def test_rehearsal_rejects_unqualified_archive(
-    candidate: dict[str, str], result: str
-) -> None:
-    """An incomplete or additional summary cannot qualify an archive."""
-    with pytest.raises(ValueError):
-        release.rehearsal(
-            candidate,
-            f"Archive checks against expected\n- diesel-cte-ext 0.4.0-beta1: {result}",
-        )
-
-
-def test_rehearsal(candidate: dict[str, str]) -> None:
-    """The one verified candidate is accepted."""
-    release.rehearsal(
-        candidate,
-        "Archive checks against expected\n- diesel-cte-ext 0.4.0-beta1: verified (dry-run publish archive matches)",
+    assert registry.publication_action(candidate, "c" * 64) == "skip", (
+        "Expected registry.publication_action(candidate, 'c' * 64) == 'skip'"
     )
 
 
 def test_archive_vcs_and_manifest(tmp_path: Path, candidate: dict[str, str]) -> None:
     """Read archive members and reject a different source commit."""
-    path = tmp_path / release.filename(candidate)
+    path = tmp_path / artifact.filename(candidate)
     with tarfile.open(path, "w:gz") as archive:
         for name, text in [
             ("Cargo.toml", '[package]\nname="diesel-cte-ext"\nversion="0.4.0-beta1"\n'),
@@ -242,9 +211,9 @@ def test_archive_vcs_and_manifest(tmp_path: Path, candidate: dict[str, str]) -> 
             info = tarfile.TarInfo("diesel-cte-ext-0.4.0-beta1/" + name)
             info.size = len(content)
             archive.addfile(info, io.BytesIO(content))
-    release.inspect_archive(path, candidate["version"], candidate["commit"])
+    artifact.inspect_archive(path, candidate["version"], candidate["commit"])
     with pytest.raises(ValueError, match="clean candidate commit"):
-        release.inspect_archive(path, candidate["version"], "c" * 40)
+        artifact.inspect_archive(path, candidate["version"], "c" * 40)
 
 
 def test_registry_failure_is_not_absence(candidate: dict[str, str]) -> None:
@@ -255,7 +224,7 @@ def test_registry_failure_is_not_absence(candidate: dict[str, str]) -> None:
         raise HTTPError("https://crates.io", 503, "unavailable", {}, None)
 
     with pytest.raises(HTTPError):
-        release.registry_checksum(candidate, unavailable)
+        registry.fetch_registry_checksum(candidate, unavailable)
 
 
 def test_registry_verifies_download(candidate: dict[str, str]) -> None:
@@ -268,7 +237,7 @@ def test_registry_verifies_download(candidate: dict[str, str]) -> None:
                 json.dumps(
                     {
                         "version": {
-                            "crate": release.NAME,
+                            "crate": registry.NAME,
                             "num": candidate["version"],
                             "yanked": False,
                             "checksum": candidate["sha256"],
@@ -279,7 +248,7 @@ def test_registry_verifies_download(candidate: dict[str, str]) -> None:
         return io.BytesIO(b"corrupt archive")
 
     with pytest.raises(ValueError, match="published archive differs"):
-        release.verify(candidate, opener)
+        registry.verify(candidate, opener)
 
 
 def assert_read_only_call(job: dict[str, Any], name: str) -> None:

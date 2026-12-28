@@ -16,6 +16,10 @@ from release_cli_test import COMMIT, ROOT, VERSION, packaged, recorded, release
 
 __all__ = ["packaged", "recorded"]
 
+import release_artifact as artifact
+import release_commands as commands
+import release_registry as registry
+
 COMMANDS = ("record", "check", "survey", "digests", "verify", "check-rehearsal")
 
 
@@ -36,6 +40,8 @@ def command_arguments(command: str, args: argparse.Namespace) -> list[str]:
     """
     options = {
         "record": [
+            "--manifest-path",
+            str(args.manifest_path),
             "--package-directory",
             str(args.package_directory),
             "--commit",
@@ -59,7 +65,7 @@ def command_arguments(command: str, args: argparse.Namespace) -> list[str]:
     return [command, "--candidate", str(args.candidate), *options[command]]
 
 
-def registry_opener(candidate: dict[str, str], archive: bytes) -> release.Opener:
+def registry_opener(candidate: dict[str, str], archive: bytes) -> registry.Opener:
     """Serve registry metadata and archive bytes through the injected HTTP seam.
 
     Parameters
@@ -71,11 +77,11 @@ def registry_opener(candidate: dict[str, str], archive: bytes) -> release.Opener
 
     Returns
     -------
-    release.Opener
+    registry.Opener
         Controlled HTTP adapter that never uses the network.
     """
     metadata = {
-        "crate": release.NAME,
+        "crate": registry.NAME,
         "num": VERSION,
         "yanked": False,
         "checksum": candidate["sha256"],
@@ -115,7 +121,7 @@ def test_main_valid_command(
     """Every workflow command accepts qualified bytes and its documented arguments."""
     args, candidate = recorded
     write_report(args)
-    archive = (args.candidate.parent / release.filename(candidate)).read_bytes()
+    archive = (args.candidate.parent / artifact.filename(candidate)).read_bytes()
     result = release.main(
         command_arguments(command, args), opener=registry_opener(candidate, archive)
     )
@@ -161,7 +167,7 @@ def test_write_survey_injected_http(
 ) -> None:
     """Compose a real registry query, policy decision, and workflow output write."""
     args, candidate = recorded
-    archive = (args.candidate.parent / release.filename(candidate)).read_bytes()
+    archive = (args.candidate.parent / artifact.filename(candidate)).read_bytes()
     existing = registry_opener(candidate, archive)
 
     def opener(request: Request, *, timeout: float) -> io.BytesIO:
@@ -170,7 +176,7 @@ def test_write_survey_injected_http(
             raise HTTPError(request.full_url, 404, "not found", {}, None)
         return existing(request, timeout=timeout)
 
-    release.write_survey(args, candidate, opener=opener)
+    commands.write_survey(args.github_output, candidate, opener=opener)
     action = "skip" if published else "publish"
     assert args.github_output.read_text() == f"action={action}\nversion={VERSION}\n", (
         "The observed registry state must control the workflow decision"
@@ -256,4 +262,41 @@ def test_workflow_command_parser(argv: list[str]) -> None:
     parsed = release.build_parser().parse_args(argv)
     assert parsed.command in COMMANDS, (
         "Workflow must invoke a supported release command"
+    )
+
+
+@pytest.mark.parametrize(
+    "command,required",
+    [
+        ("record", "manifest-path"),
+        ("record", "package-directory"),
+        ("record", "commit"),
+        ("check", "package-directory"),
+        ("check", "commit"),
+        ("digests", "output"),
+        ("survey", "github-output"),
+        ("verify", "commit"),
+        ("check-rehearsal", "report"),
+    ],
+)
+def test_main_requires_individual_argument(
+    recorded: tuple[argparse.Namespace, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    required: str,
+) -> None:
+    """Removing just one required option must fail despite every other valid input."""
+    args, _ = recorded
+    argv = command_arguments(command, args)
+    position = argv.index("--" + required)
+    del argv[position : position + 2]
+    with pytest.raises(SystemExit) as failure:
+        release.main(argv)
+    assert failure.value.code == 2, "Missing input must produce usage exit status 2"
+    error = capsys.readouterr().err
+    assert f"required: --{required}" in error, (
+        "Diagnostic must name the single missing argument"
+    )
+    assert "Traceback" not in error, (
+        "Missing command arguments must not produce tracebacks"
     )

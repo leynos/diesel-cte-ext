@@ -39,6 +39,7 @@ tool=scripts/release/release_candidate.py
 make test-packaged-consumer PACKAGED_CONSUMER_DIAGNOSTICS="$out/consumers"
 make package-crates
 uv run --no-project --python 3.14 "$tool" record --candidate "$candidate" \
+  --manifest-path Cargo.toml \
   --package-directory target/package --commit "$(git rev-parse HEAD)"
 cat "$candidate"
 tar -tzf "$out"/*.crate

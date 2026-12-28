@@ -844,8 +844,29 @@ use the platform linker without adding development flags. Lading runs from a
 locked Python 3.14 environment. The explicit `uv sync --locked` step can fetch
 its pinned Git dependency on a clean runner before authentication. Only the
 publication job invokes the installed tool with `--live`. Under
-`scripts/release`, `release_candidate.py` composes the command-line operations.
-Keep archive and identity validation in `release_artifact.py` and registry
-queries and recovery decisions in `release_registry.py`. The Make targets own
+`scripts/release`, `release_candidate.py` parses arguments and dispatches to
+`release_commands.py`. Supply `--manifest-path Cargo.toml` when recording the
+candidate. Keep archive and identity validation in `release_artifact.py` and
+registry queries and recovery decisions in `release_registry.py`. Use
+`release_rehearsal.py` to validate Lading reports and `release_output.py` to
+write the action and version to GitHub Actions output. The Make targets own
 Cargo and Lading invocation, and the tag workflow owns credential exchange and
 job ordering.
+
+The `postgres-tests` job runs `make test-documentation-contracts`, which calls
+`make prepare-documentation-contracts` to fetch and warm the generated builds.
+The reusable `package` job installs the locked tool through the
+`install-lading` prerequisite of `publish-check` for unpublished versions. The
+protected `publish-crates-io` job calls `make install-lading` before
+authentication and `make publish-crates` with the qualified digests afterwards.
+
+The verification job passes the exact registry version to
+`scripts/release/consumer-smoke.sh`. It creates a disposable SQLite consumer
+under `target`, fetches dependencies, warms and runs the tests offline and
+removes the directory on exit.
+
+The announcement job passes the tag and candidate directory to
+`scripts/release/github-release.sh`. It preserves public releases and creates a
+draft if needed, setting `--prerelease` for hyphenated tags. It generates
+`SHA256SUMS`, uploads the archive, checksums and identity with `--clobber` to
+the draft, then makes the draft public.

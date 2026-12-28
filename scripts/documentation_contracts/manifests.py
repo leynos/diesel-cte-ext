@@ -56,10 +56,11 @@ def parsed_dependencies(example: Example) -> dict[str, Any]:
         manifest = tomllib.loads(example.body)
     except tomllib.TOMLDecodeError as error:
         raise example.fail(f"malformed TOML: {error}") from error
-    dependencies = manifest.get("dependencies")
-    if not isinstance(dependencies, dict):
-        raise example.fail("dependency declarations must form a TOML table")
-    return dependencies
+    match manifest.get("dependencies"):
+        case dict() as dependencies:
+            return dependencies
+        case _:
+            raise example.fail("dependency declarations must form a TOML table")
 
 
 def validate_quickstart_dependencies(

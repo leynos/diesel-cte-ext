@@ -69,6 +69,7 @@ jobs:
         run: >-
           uv run --no-project --python 3.14
           scripts/release/release_candidate.py record
+          --manifest-path Cargo.toml
           --candidate "target/release-candidate/candidate.json"
           --package-directory target/package
           --commit "$GITHUB_SHA"

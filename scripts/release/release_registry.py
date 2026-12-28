@@ -33,7 +33,7 @@ def require(condition: bool, reason: str) -> None:
         raise ValueError(reason)
 
 
-def registry_checksum(
+def fetch_registry_checksum(
     candidate: dict[str, str], opener: Opener = urlopen
 ) -> str | None:
     """Read crates.io metadata. Only a genuine 404 means unpublished.
@@ -127,7 +127,7 @@ def verify(candidate: dict[str, str], opener: Opener = urlopen) -> None:
         Invalid candidate state or a failed file or network operation.
     """
     require(
-        registry_checksum(candidate, opener) == candidate["sha256"],
+        fetch_registry_checksum(candidate, opener) == candidate["sha256"],
         "registry checksum does not match candidate",
     )
     request = Request(

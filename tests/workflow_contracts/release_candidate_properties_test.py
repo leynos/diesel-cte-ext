@@ -4,7 +4,6 @@ The version model specifies the accepted lexical grammar, including optional
 prerelease text. Empty tags intentionally represent untagged PR rehearsals.
 """
 
-import importlib.util
 import json
 import re
 import string
@@ -17,15 +16,9 @@ from hypothesis import strategies as st
 from hypothesis.strategies import DrawFn
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location(
-    "release_properties_candidate", ROOT / "scripts/release/release_candidate.py"
-)
-release = importlib.util.module_from_spec(SPEC)
 sys.path.insert(0, str(ROOT / "scripts/release"))
-try:
-    SPEC.loader.exec_module(release)
-finally:
-    sys.path.pop(0)
+import release_artifact as artifact
+import release_rehearsal as rehearsal
 
 CRATE = "diesel-cte-ext"
 HEX = string.digits + "abcdef"
@@ -124,7 +117,7 @@ def read_record(record: dict[str, str]) -> dict[str, str]:
     with TemporaryDirectory(prefix="candidate-property-") as directory:
         path = Path(directory) / "candidate.json"
         path.write_text(json.dumps(record))
-        return release.read_candidate(path)
+        return artifact.read_candidate(path)
 
 
 def _accepted_record(record: dict[str, str]) -> bool:
@@ -265,7 +258,7 @@ def report_in_language(version: str, report: str) -> bool:
 def _accepted_report(version: str, report: str) -> bool:
     """Observe rehearsal validation without invoking Lading, Cargo or the network."""
     try:
-        release.rehearsal(candidate(version, ""), report)
+        rehearsal.rehearsal(candidate(version, ""), report)
     except ValueError:
         return False
     return True

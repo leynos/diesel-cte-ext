@@ -17,6 +17,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/release"))
+import release_artifact as artifact
+import release_commands as commands
+import release_registry as registry
+from release_http_fakes import RegistryHTTP, version_metadata
+
 SPEC = importlib.util.spec_from_file_location(
     "release_cli_subject", ROOT / "scripts/release/release_candidate.py"
 )
@@ -47,7 +52,7 @@ def archive_file(directory: Path, commit: str = COMMIT, dirty: bool = False) -> 
 def candidate() -> dict[str, str]:
     """Return a tagged candidate usable by the pure registry boundary."""
     return {
-        "name": release.NAME,
+        "name": registry.NAME,
         "version": VERSION,
         "tag": f"v{VERSION}",
         "commit": COMMIT,
@@ -56,14 +61,14 @@ def candidate() -> dict[str, str]:
 
 
 @pytest.fixture
-def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse.Namespace:
+def packaged(tmp_path: Path) -> argparse.Namespace:
     """Create a fresh manifest and archive for the record command."""
-    monkeypatch.chdir(tmp_path)
     (tmp_path / "Cargo.toml").write_text(
         f'[package]\nname="diesel-cte-ext"\nversion="{VERSION}"\n'
     )
     archive_file(tmp_path / "packages")
     return argparse.Namespace(
+        manifest_path=tmp_path / "Cargo.toml",
         candidate=tmp_path / "retained/candidate.json",
         package_directory=tmp_path / "packages",
         commit=COMMIT,
@@ -77,51 +82,38 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse.Namesp
 @pytest.fixture
 def recorded(packaged: argparse.Namespace) -> tuple[argparse.Namespace, dict[str, str]]:
     """Retain a real archive for subsequent command tests."""
-    release.record(packaged)
-    return packaged, release.read_candidate(packaged.candidate)
+    commands.record(packaged, manifest_path=packaged.manifest_path)
+    return packaged, artifact.read_candidate(packaged.candidate)
 
 
-@pytest.mark.parametrize("decision", [(None, "publish"), ("b" * 64, "skip")])
+@pytest.mark.parametrize("published,action", [(False, "publish"), (True, "skip")])
 def test_write_survey(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    candidate: dict[str, str],
-    decision: tuple[str | None, str],
+    tmp_path: Path, candidate: dict[str, str], published: bool, action: str
 ) -> None:
-    """Registry observation must produce the exact protected-job decision output."""
-    checksum, action = decision
-    observed = []
-
-    def registry(value: dict[str, str], opener: release.Opener) -> str | None:
-        """Observe which candidate the orchestration submits to the registry."""
-        observed.append(value)
-        return checksum
-
-    monkeypatch.setattr(release, "registry_checksum", registry)
+    """Observed registry presence controls the exact protected-job decision output."""
+    http = RegistryHTTP(version_metadata(candidate) if published else None)
     output = tmp_path / "github-output"
     output.write_text("existing=retained\n")
-    release.write_survey(argparse.Namespace(github_output=output), candidate)
-    assert observed == [candidate], (
-        "survey must consult the candidate's registry version"
-    )
+    commands.write_survey(output, candidate, opener=http)
+    assert http.requests == [
+        (f"https://crates.io/api/v1/crates/diesel-cte-ext/{VERSION}", 30)
+    ], "Survey must query the exact candidate version with a timeout"
     assert (
         output.read_text() == f"existing=retained\naction={action}\nversion={VERSION}\n"
-    ), (
-        "Expected output.read_text() == f'existing=retained\\naction={action}\\nversion={VERSION}\\n'"
-    )
+    ), "Survey must append the observed decision and exact version"
 
 
 def test_write_survey_conflicting_release(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candidate: dict[str, str]
+    tmp_path: Path, candidate: dict[str, str]
 ) -> None:
     """A conflicting tagged release must refuse before any workflow output write."""
-    monkeypatch.setattr(release, "registry_checksum", lambda value, opener: "c" * 64)
+    http = RegistryHTTP(version_metadata(candidate | {"sha256": "c" * 64}))
     output = tmp_path / "github-output"
     output.write_text("existing=retained\n")
     with pytest.raises(ValueError, match="different bytes"):
-        release.write_survey(argparse.Namespace(github_output=output), candidate)
+        commands.write_survey(output, candidate, opener=http)
     assert output.read_text() == "existing=retained\n", (
-        "refusal must not authorize upload"
+        "Refusal must not authorize upload"
     )
 
 
@@ -139,8 +131,8 @@ def test_registry_absence(candidate: dict[str, str]) -> None:
         assert timeout == 30, "Expected timeout == 30"
         raise HTTPError(request.full_url, 404, "not found", {}, None)
 
-    assert release.registry_checksum(candidate, missing) is None, (
-        "Expected release.registry_checksum(candidate, missing) is None"
+    assert registry.fetch_registry_checksum(candidate, missing) is None, (
+        "Expected registry.fetch_registry_checksum(candidate, missing) is None"
     )
 
 
@@ -152,7 +144,7 @@ def test_registry_metadata(
 ) -> None:
     """Only a matching, unyanked registry version returns its checksum."""
     metadata = {
-        "crate": release.NAME,
+        "crate": registry.NAME,
         "num": VERSION,
         "yanked": False,
         "checksum": candidate["sha256"],
@@ -165,10 +157,12 @@ def test_registry_metadata(
 
     if changes:
         with pytest.raises(ValueError, match="registry version differs or is yanked"):
-            release.registry_checksum(candidate, response)
+            registry.fetch_registry_checksum(candidate, response)
     else:
-        assert release.registry_checksum(candidate, response) == candidate["sha256"], (
-            "Expected release.registry_checksum(candidate, response) == candidate['sha256']"
+        assert (
+            registry.fetch_registry_checksum(candidate, response) == candidate["sha256"]
+        ), (
+            "Expected registry.fetch_registry_checksum(candidate, response) == candidate['sha256']"
         )
 
 
@@ -176,23 +170,23 @@ def test_record_and_check(packaged: argparse.Namespace) -> None:
     """Record real bytes, retain them, and accept their reproduced package."""
     source = packaged.package_directory / f"diesel-cte-ext-{VERSION}.crate"
     expected = hashlib.sha256(source.read_bytes()).hexdigest()
-    release.record(packaged)
-    candidate = release.read_candidate(packaged.candidate)
+    commands.record(packaged, manifest_path=packaged.manifest_path)
+    candidate = artifact.read_candidate(packaged.candidate)
     assert candidate == {
-        "name": release.NAME,
+        "name": registry.NAME,
         "version": VERSION,
         "tag": f"v{VERSION}",
         "commit": COMMIT,
         "sha256": expected,
     }, (
-        "Expected candidate == dict(name=release.NAME, version=VERSION, tag=f'v{VERSION}', commit=COMMIT, sha256=expected)"
+        "Expected candidate == dict(name=registry.NAME, version=VERSION, tag=f'v{VERSION}', commit=COMMIT, sha256=expected)"
     )
     assert (
         packaged.candidate.parent / source.name
     ).read_bytes() == source.read_bytes(), (
         "Expected (packaged.candidate.parent / source.name).read_bytes() == source.read_bytes()"
     )
-    release.check_candidate(packaged, candidate)
+    commands.check_candidate(packaged, candidate)
 
 
 @pytest.mark.parametrize("commit,dirty", [("c" * 40, False), (COMMIT, True)])
@@ -202,7 +196,7 @@ def test_record_refuses_unqualified_source(
     """Dirty or differently committed archives must never become candidates."""
     archive_file(packaged.package_directory, commit, dirty)
     with pytest.raises(ValueError, match="clean candidate commit"):
-        release.record(packaged)
+        commands.record(packaged, manifest_path=packaged.manifest_path)
     assert not packaged.candidate.exists(), (
         "invalid source must not produce a candidate"
     )
@@ -226,18 +220,24 @@ def test_check_candidate_refuses(
     args, candidate = recorded
     candidate[field] = value
     with pytest.raises(ValueError, match=reason):
-        release.check_candidate(args, candidate)
+        commands.check_candidate(args, candidate)
 
 
-def test_verify_candidate(
-    recorded: tuple[argparse.Namespace, dict[str, str]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A valid retained archive reaches public registry verification."""
+def test_verify_candidate(recorded: tuple[argparse.Namespace, dict[str, str]]) -> None:
+    """A valid retained archive must agree with registry metadata and downloaded bytes."""
     args, candidate = recorded
-    observed = []
-    monkeypatch.setattr(release, "verify", lambda value, opener: observed.append(value))
-    release.verify_candidate(args, candidate)
-    assert observed == [candidate], "archive checks must lead to registry verification"
+    archive = (args.candidate.parent / artifact.filename(candidate)).read_bytes()
+    http = RegistryHTTP(version_metadata(candidate), archive)
+    commands.verify_candidate(
+        args.candidate.parent, candidate, (COMMIT, args.tag), opener=http
+    )
+    assert http.requests == [
+        (f"https://crates.io/api/v1/crates/diesel-cte-ext/{VERSION}", 30),
+        (
+            f"https://static.crates.io/crates/diesel-cte-ext/diesel-cte-ext-{VERSION}.crate",
+            30,
+        ),
+    ], "Verification must query metadata and fetch the exact candidate archive"
 
 
 @pytest.mark.parametrize(
@@ -249,20 +249,19 @@ def test_verify_candidate(
     ],
 )
 def test_verify_candidate_refuses(
-    recorded: tuple[argparse.Namespace, dict[str, str]],
-    monkeypatch: pytest.MonkeyPatch,
-    failure: tuple[str, str, str],
+    recorded: tuple[argparse.Namespace, dict[str, str]], failure: tuple[str, str, str]
 ) -> None:
     """Invalid retained identity must stop before contacting the public registry."""
     field, value, reason = failure
     args, candidate = recorded
     candidate[field] = value
-    observed = []
-    monkeypatch.setattr(release, "verify", lambda value, opener: observed.append(value))
+    http = RegistryHTTP(version_metadata(candidate))
     with pytest.raises(ValueError, match=reason):
-        release.verify_candidate(args, candidate)
-    assert observed == [], (
-        "registry verification must not hide a retained identity failure"
+        commands.verify_candidate(
+            args.candidate.parent, candidate, (COMMIT, args.tag), opener=http
+        )
+    assert http.requests == [], (
+        "Retained identity failures must stop before registry access"
     )
 
 
@@ -277,10 +276,10 @@ def test_check_rehearsal_file(
         f"Archive checks against expected\n- diesel-cte-ext {VERSION}: {outcome}\n"
     )
     if valid:
-        release.check_rehearsal(args, candidate)
+        commands.check_rehearsal(args, candidate)
     else:
         with pytest.raises(ValueError, match="must verify exactly"):
-            release.check_rehearsal(args, candidate)
+            commands.check_rehearsal(args, candidate)
 
 
 def test_main_refusal(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -309,6 +308,8 @@ def test_main_record_and_digests(packaged: argparse.Namespace) -> None:
             "record",
             "--candidate",
             str(packaged.candidate),
+            "--manifest-path",
+            str(packaged.manifest_path),
             "--package-directory",
             str(packaged.package_directory),
             "--commit",
@@ -332,7 +333,7 @@ def test_main_record_and_digests(packaged: argparse.Namespace) -> None:
     ), (
         "Expected release.main(['digests', '--candidate', str(packaged.candidate), '--output', str(packaged.output)]) == 0"
     )
-    candidate = release.read_candidate(packaged.candidate)
+    candidate = artifact.read_candidate(packaged.candidate)
     assert (
         packaged.output.read_text()
         == f"{candidate['sha256']}  diesel-cte-ext-{VERSION}.crate\n"
@@ -342,47 +343,17 @@ def test_main_record_and_digests(packaged: argparse.Namespace) -> None:
 
 
 def test_verify_candidate_checks_archive_provenance(
-    recorded: tuple[argparse.Namespace, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+    recorded: tuple[argparse.Namespace, dict[str, str]],
 ) -> None:
     """Matching digests alone cannot bless an archive from another commit."""
     args, candidate = recorded
     path = archive_file(args.candidate.parent, commit="c" * 40)
     candidate["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-    observed = []
-    monkeypatch.setattr(release, "verify", lambda value, opener: observed.append(value))
+    http = RegistryHTTP(version_metadata(candidate), path.read_bytes())
     with pytest.raises(ValueError, match="clean candidate commit"):
-        release.verify_candidate(args, candidate)
-    assert observed == [], "source provenance must be verified before registry access"
-
-
-@pytest.mark.parametrize(
-    "command,required",
-    [
-        ("record", "package-directory"),
-        ("record", "commit"),
-        ("check", "package-directory"),
-        ("check", "commit"),
-        ("digests", "output"),
-        ("survey", "github-output"),
-        ("verify", "commit"),
-        ("check-rehearsal", "report"),
-    ],
-)
-def test_main_requires_command_arguments(
-    recorded: tuple[argparse.Namespace, dict[str, str]],
-    capsys: pytest.CaptureFixture[str],
-    command: str,
-    required: str,
-) -> None:
-    """Reject absent command inputs during parsing before candidate effects."""
-    args, _ = recorded
-    with pytest.raises(SystemExit) as failure:
-        release.main([command, "--candidate", str(args.candidate)])
-    assert failure.value.code == 2, (
-        "Missing command inputs must exit with usage status 2"
+        commands.verify_candidate(
+            args.candidate.parent, candidate, (COMMIT, args.tag), opener=http
+        )
+    assert http.requests == [], (
+        "Source provenance must be verified before registry access"
     )
-    error = capsys.readouterr().err
-    assert "--" + required in error, (
-        "Usage diagnostic must identify the missing command input"
-    )
-    assert "Traceback" not in error, "Missing arguments must never produce a traceback"
