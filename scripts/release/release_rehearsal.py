@@ -1,4 +1,9 @@
-"""Validate the single-crate Lading archive-summary grammar."""
+"""Validate the single-crate Lading archive-summary grammar.
+
+The release-package workflow calls check-rehearsal through release_candidate
+to prove Lading checked the intended archive. Reject missing, duplicate and
+foreign outcomes before the protected publication job can start.
+"""
 
 from release_validation import NAME, require
 

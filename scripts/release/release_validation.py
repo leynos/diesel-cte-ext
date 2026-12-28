@@ -1,4 +1,9 @@
-"""Shared release identity and validation rules without file or network adapters."""
+"""Shared release identity and validation rules without file or network adapters.
+
+The release_artifact and release_registry modules share a crate name,
+a byte ceiling and the same refusal mechanism. ReleaseIdentity carries the
+expected revision and tag from the CLI into release_commands.
+"""
 
 from dataclasses import dataclass
 

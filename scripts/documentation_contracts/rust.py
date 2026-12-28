@@ -1,4 +1,11 @@
-"""Generate public API tests from maintained Rust bodies and controlled drivers."""
+"""Generate public API tests from maintained Rust bodies and controlled drivers.
+
+The generation module uses these builders to turn loader.Example bodies into
+public-library contract tests. Registered drivers execute bounded SQLite and
+PostgreSQL examples or verify illustrative SQL and column metadata. The emitted
+source is written by generation.write_library and compiled by the documentation
+contract Make targets after dependency warm-up.
+"""
 
 from documentation_contracts.loader import Example
 

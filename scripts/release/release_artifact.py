@@ -1,4 +1,9 @@
-"""Read and validate the metadata and bytes of a single Cargo release archive."""
+"""Read and validate the metadata and bytes of a single Cargo release archive.
+
+The release_commands module uses these readers to verify Cargo metadata,
+source provenance and digests before survey, publication and verification.
+Only the manifest and revision record are read from the tar archive.
+"""
 
 import hashlib
 import json

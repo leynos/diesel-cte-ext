@@ -1,4 +1,11 @@
-"""Load every maintained fence with strict, source-located marker validation."""
+"""Load every maintained fence with strict, source-located marker validation.
+
+The documentation gate uses this parser to load examples directly from README.md
+and the maintained guides. It validates marker and fence structure, retains
+source locations and rejects duplicate identifiers across the document set.
+The entrypoint in scripts/test_documentation_contracts.py composes its Example
+records with registry dispositions and semantic validation.
+"""
 
 import re
 from dataclasses import dataclass

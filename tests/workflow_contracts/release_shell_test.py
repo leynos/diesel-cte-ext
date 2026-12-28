@@ -1,4 +1,9 @@
-"""Exercise release recovery and smoke-test cleanup without external services."""
+"""Exercise release recovery and smoke-test cleanup without external services.
+
+Invoke github-release.sh and consumer-smoke.sh with recording stand-ins
+for gh and Cargo. Check draft recovery, publication ordering and disposable
+consumer cleanup without credentials or network access.
+"""
 
 import hashlib
 import os
@@ -16,7 +21,10 @@ set -eu
 echo "$*" >> "$LOG"
 case "$1 ${2-}" in
     "release view")
-        [[ $STATE != absent ]] || exit 1
+        case "$STATE" in
+            absent) echo "release not found" >&2; exit 1 ;;
+            outage) echo "HTTP 503" >&2; exit 4 ;;
+        esac
         echo "$STATE" ;;
     "release upload") exit "$FAIL" ;;
     "fetch ")
@@ -216,3 +224,29 @@ def test_lading_refuses_missing_digests() -> None:
     assert args[args.index("--expect-digests") + 1] == "record", (
         "Lading must receive the supplied digest record"
     )
+
+
+@pytest.mark.parametrize(("state", "code"), [("outage", 4), ("unknown", 1)])
+def test_release_lookup_failure(
+    tmp_path: Path, state: str, code: int, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Stop before draft creation on ambiguous release lookups.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable release workspace.
+    state : str
+        Transport failure or unexpected successful response.
+    code : int
+        Expected exit status.
+    capfd : pytest.CaptureFixture[str]
+        Capture the script diagnostic from the child process.
+    """
+    status, calls = _run(tmp_path, ["github-release.sh", TAG, "assets"], state=state)
+    assert status == code, "an ambiguous lookup must fail closed"
+    assert calls == [f"release view {TAG} --json isDraft --jq .isDraft"], (
+        "a failed lookup must not create or alter a release"
+    )
+    expected = "HTTP 503" if state == "outage" else "Unexpected release state"
+    assert expected in capfd.readouterr().err, "lookup failures must remain diagnosable"

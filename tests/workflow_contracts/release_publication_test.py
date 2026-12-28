@@ -1,4 +1,9 @@
-"""Exercise candidate identity, safe recovery, and workflow credential boundaries."""
+"""Exercise candidate identity, safe recovery, and workflow credential boundaries.
+
+Follow local workflow calls from PR triggers to check permission boundaries
+and test the release_registry recovery decisions. These checks complement the
+CLI suite by verifying which operations GitHub Actions can actually invoke.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,6 @@ import tarfile
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
-from urllib.request import Request
 
 import pytest
 import yaml
@@ -18,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/release"))
 import release_artifact as artifact
 import release_registry as registry
+from release_http_fakes import RegistryHTTP, version_metadata
 
 
 def workflow(name: str) -> dict[str, Any]:
@@ -148,36 +153,37 @@ def test_announcement_and_token_permissions() -> None:
     )
 
 
-@pytest.fixture
-def candidate() -> dict[str, str]:
-    """Return a valid single crate candidate identity."""
-    return {
-        "name": registry.NAME,
-        "version": "0.4.0-beta1",
-        "commit": "a" * 40,
-        "tag": "v0.4.0-beta1",
-        "sha256": "b" * 64,
-    }
-
-
 @pytest.mark.parametrize(
-    "field,value",
+    "corruption",
     [
-        ("commit", "../bad"),
-        ("version", "../bad"),
-        ("tag", "v0.3.0"),
-        ("sha256", "bad"),
-        ("name", "other"),
+        ("commit", "../bad", "invalid candidate commit"),
+        ("version", "../bad", "invalid candidate version"),
+        ("tag", "v0.3.0", "tag does not match candidate version"),
+        ("sha256", "bad", "invalid candidate digest"),
+        ("name", "other", "candidate names another crate"),
     ],
 )
 def test_invalid_identity(
-    tmp_path: Path, candidate: dict[str, str], field: str, value: str
+    tmp_path: Path, candidate: dict[str, str], corruption: tuple[str, str, str]
 ) -> None:
-    """Reject corrupt identities before path construction or release effects."""
-    candidate[field] = value
+    """Reject corrupt identities before path construction or release effects.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for the serialized candidate record.
+    candidate : dict[str, str]
+        Valid baseline checked before corruption.
+    corruption : tuple[str, str, str]
+        Field to corrupt, invalid value and expected diagnostic.
+    """
+    field, value, reason = corruption
     path = tmp_path / "candidate.json"
     path.write_text(json.dumps(candidate), encoding="utf-8")
-    with pytest.raises(ValueError):
+    assert artifact.read_candidate(path) == candidate, "the baseline must qualify"
+    candidate[field] = value
+    path.write_text(json.dumps(candidate), encoding="utf-8")
+    with pytest.raises(ValueError, match=reason):
         artifact.read_candidate(path)
 
 
@@ -231,25 +237,17 @@ def test_registry_failure_is_not_absence(candidate: dict[str, str]) -> None:
 def test_registry_verifies_download(candidate: dict[str, str]) -> None:
     """Correct metadata alone cannot bless different downloaded bytes."""
 
-    def opener(request: Request, **kwargs: Any) -> io.BytesIO:
-        """Serve matching metadata and a corrupt archive."""
-        if request.full_url.startswith("https://crates.io/"):
-            return io.BytesIO(
-                json.dumps(
-                    {
-                        "version": {
-                            "crate": registry.NAME,
-                            "num": candidate["version"],
-                            "yanked": False,
-                            "checksum": candidate["sha256"],
-                        }
-                    }
-                ).encode()
-            )
-        return io.BytesIO(b"corrupt archive")
-
+    opener = RegistryHTTP(version_metadata(candidate), b"corrupt archive")
     with pytest.raises(ValueError, match="published archive differs"):
         registry.verify(candidate, opener)
+    version = candidate["version"]
+    assert opener.requests == [
+        (f"https://crates.io/api/v1/crates/diesel-cte-ext/{version}", 30),
+        (
+            f"https://static.crates.io/crates/diesel-cte-ext/diesel-cte-ext-{version}.crate",
+            30,
+        ),
+    ], "verification must check metadata before downloading the same version"
 
 
 def assert_read_only_call(job: dict[str, Any], name: str) -> None:

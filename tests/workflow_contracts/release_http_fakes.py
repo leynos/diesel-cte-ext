@@ -1,4 +1,9 @@
-"""Controlled registry HTTP responses for release command and guard tests."""
+"""Controlled registry HTTP responses for release command and guard tests.
+
+The release CLI and registry suites inject RegistryHTTP in place of urlopen
+to simulate absent, conflicting and matching versions. Request records let
+tests check which queries were made before a refusal.
+"""
 
 import io
 import json

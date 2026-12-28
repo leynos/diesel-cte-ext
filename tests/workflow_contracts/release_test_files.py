@@ -1,4 +1,9 @@
-"""Typed file and identity inputs shared by release command fixtures."""
+"""Typed file and identity inputs shared by release command fixtures.
+
+The CLI and dispatch suites share ReleaseFiles and command_arguments to
+exercise the same argument parser as the release workflows. The paths belong
+to a temporary candidate and never select the live registry for upload.
+"""
 
 from dataclasses import dataclass
 from pathlib import Path

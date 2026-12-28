@@ -2,6 +2,12 @@
 
 Run ``python3 scripts/test_documentation_contracts.py --prepare`` before Cargo
 warm-up, then ``--check`` before the offline measured test execution.
+
+The documentation contract Make targets call this entrypoint before warm-up and
+measured execution. It combines loader records, registry dispositions and
+manifest checks, supplying the real Make resolver only at the CLI boundary.
+The prepare action delegates filesystem writes to generation.py, the check
+action reports validated counts, and locations maps failures to maintained text.
 """
 
 import argparse
@@ -325,7 +331,8 @@ def main() -> None:
     -----
     The command-line edge supplies the real Make resolver. For example,
     ``--root . --prepare`` validates the current repository and writes its
-    warm-up workspaces beneath ``target/documentation-contracts``.
+    warm-up workspaces beneath ``target/documentation-contracts``. The ``--check``
+    action reports the number of validated examples without generating files.
 
     Raises
     ------
@@ -343,6 +350,8 @@ def main() -> None:
     parser.add_argument("--locations", action="store_true")
     args = parser.parse_args()
     examples = validate(args.root, partial(run_make_target, args.root))
+    if args.check:
+        print(f"Validated {len(examples)} documentation examples.")
     if args.prepare:
         prepare(args.root, examples)
     if args.locations:

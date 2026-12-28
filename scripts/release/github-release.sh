@@ -20,12 +20,21 @@ if [[ $tag == *-* ]]; then
     prerelease=(--prerelease)
 fi
 
-if state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+if state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>&1); then
     if [[ $state == false ]]; then
         echo "github release: $tag is already public"
         exit 0
     fi
+    if [[ $state != true ]]; then
+        echo "Unexpected release state for $tag" >&2
+        exit 1
+    fi
 else
+    status=$?
+    if [[ $state != "release not found" ]]; then
+        printf '%s\n' "$state" >&2
+        exit "$status"
+    fi
     notes=(--generate-notes)
     if [[ -f "docs/releases/$tag.md" ]]; then
         notes=(--notes-file "docs/releases/$tag.md")

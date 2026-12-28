@@ -1,4 +1,9 @@
-"""Exercise every release CLI command through its public argument boundary."""
+"""Exercise every release CLI command through its public argument boundary.
+
+These tests connect maintained workflow invocations to the release argument
+parser and exercise each command through main. Injected registry responses
+qualify orchestration without network access or GitHub runner output files.
+"""
 
 from __future__ import annotations
 
@@ -118,7 +123,7 @@ def test_main_refused_command(
     result = release.main(argv, opener=registry_opener(candidate, b"unused"))
     assert result == 1, f"The invalid {command} candidate must be refused"
     error = capsys.readouterr().err
-    assert error.startswith("release candidate refused: "), (
+    assert error.startswith(f"release candidate refused ({command}): "), (
         f"The {command} refusal must explain its cause"
     )
     assert "Traceback" not in error, (

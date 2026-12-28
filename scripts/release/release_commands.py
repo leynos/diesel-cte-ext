@@ -1,14 +1,21 @@
-"""Compose release archive, registry, report and output adapters at command boundaries."""
+"""Compose release archive, registry, report and output adapters at command boundaries.
+
+The release CLI delegates its parsed operations here. Manifest identity rules
+produce candidate data before archive inspection and persistence, while survey
+and verification compose the HTTP adapters with workflow output and diagnostics.
+"""
 
 import json
 import re
 import shutil
+import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 from urllib.request import urlopen
 
 from release_artifact import VERSION, digest, filename, inspect_archive
-from release_output import write_action
+from release_output import report_decision, write_action
 from release_registry import (
     Opener,
     fetch_registry_checksum,
@@ -44,25 +51,41 @@ def record(
         The manifest or archive is invalid, or retention failed.
     """
     package = tomllib.loads(manifest_path.read_text(encoding="utf-8"))["package"]
+    candidate = _manifest_candidate(package, identity)
+    source = package_directory / filename(candidate)
+    inspect_archive(source, candidate["version"], identity.commit)
+    candidate["sha256"] = digest(source)
+    _retain_candidate(source, candidate_path, candidate)
+
+
+def _manifest_candidate(
+    package: dict[str, Any], identity: ReleaseIdentity
+) -> dict[str, str]:
+    """Validate parsed manifest identity without reading or retaining files."""
     version = package["version"]
     require(
-        package["name"] == NAME and bool(VERSION.fullmatch(version)),
+        isinstance(version, str)
+        and package["name"] == NAME
+        and bool(VERSION.fullmatch(version)),
         "invalid manifest identity",
     )
     require(
         identity.tag in ("", "v" + version), "release tag differs from package version"
     )
     require(bool(re.fullmatch(r"[0-9a-f]{40}", identity.commit)), "invalid commit")
-    candidate = {
+    return {
         "name": NAME,
         "version": version,
         "commit": identity.commit,
         "tag": identity.tag,
         "sha256": "",
     }
-    source = package_directory / filename(candidate)
-    inspect_archive(source, version, identity.commit)
-    candidate["sha256"] = digest(source)
+
+
+def _retain_candidate(
+    source: Path, candidate_path: Path, candidate: dict[str, str]
+) -> None:
+    """Persist a qualified record and retain its already inspected archive bytes."""
     candidate_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, candidate_path.parent / source.name)
     candidate_path.write_text(json.dumps(candidate, indent=2) + "\n", encoding="utf-8")
@@ -119,7 +142,11 @@ def write_digests(output_path: Path, candidate: dict[str, str]) -> None:
 
 
 def write_survey(
-    output_path: Path, candidate: dict[str, str], *, opener: Opener = urlopen
+    output_path: Path,
+    candidate: dict[str, str],
+    *,
+    opener: Opener = urlopen,
+    summary_path: Path | None = None,
 ) -> None:
     """Record the registry publication decision in the workflow output file.
 
@@ -131,6 +158,8 @@ def write_survey(
         Tagged package identity to look up in the public registry.
     opener : Opener
         HTTP adapter used to query registry metadata without credentials.
+    summary_path : Path | None
+        Explicit step-summary destination, or None to write only the log line.
 
     Raises
     ------
@@ -139,6 +168,11 @@ def write_survey(
     """
     checksum = fetch_registry_checksum(candidate, opener)
     action = publication_action(candidate, checksum)
+    report_decision(
+        f"survey crate={NAME} version={candidate['version']} "
+        f"registry_checksum_exists={str(checksum is not None).lower()} action={action}",
+        summary_path=summary_path,
+    )
     write_action(output_path, action, candidate["version"])
 
 
@@ -177,6 +211,11 @@ def verify_candidate(
     )
     inspect_archive(path, candidate["version"], identity.commit)
     verify(candidate, opener)
+    print(
+        f"verify version={candidate['version']} commit={identity.commit} "
+        f"tag={identity.tag or '<untagged>'} registry_checksum=matched_candidate",
+        file=sys.stderr,
+    )
 
 
 def check_rehearsal(report_path: Path, candidate: dict[str, str]) -> None:

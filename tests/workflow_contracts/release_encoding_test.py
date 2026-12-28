@@ -1,4 +1,9 @@
-"""Prove release CLI text files remain UTF-8 under an ASCII process locale."""
+"""Prove release CLI text files remain UTF-8 under an ASCII process locale.
+
+Subprocesses run the maintained CLI under an ASCII locale with Unicode fixture
+files. This verifies that record and rehearsal use explicit UTF-8 reads rather
+than inheriting a locale-dependent encoding from the workflow runner.
+"""
 
 import codecs
 import os

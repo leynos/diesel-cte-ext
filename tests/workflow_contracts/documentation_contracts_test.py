@@ -1,6 +1,13 @@
-"""Exercise maintained-document corruption and parser failure diagnostics."""
+"""Exercise maintained-document corruption and parser failure diagnostics.
 
-import shutil
+The workflow contract suite uses these regression cases to exercise loader and
+entrypoint validation against copied maintained documents. Deliberate source
+corruptions, injected Make resolvers and generation failures check the public
+documentation gate boundary. documentation_contracts_properties_test adds an
+independent grammar model, while documentation_generation_test covers rendering
+and CLI actions without launching Cargo.
+"""
+
 import subprocess
 import sys
 import tomllib
@@ -10,7 +17,8 @@ from unittest.mock import Mock
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from documentation_contracts.loader import DOCUMENTS, load, parse
+from documentation_contracts.loader import load, parse
+from documentation_test_files import copy_documented_tree
 from test_documentation_contracts import prepare, validate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,14 +64,7 @@ def documented_tree(tmp_path: Path) -> Path:
     Path
         Copied repository tree containing documents, Cargo metadata and examples.
     """
-    # Exercise TOML quoting and non-BMP paths in both generated manifests.
-    tmp_path = tmp_path / """team's "café" 🦀"""
-    for name in (*DOCUMENTS, "Cargo.toml", "Cargo.lock", "Makefile"):
-        destination = tmp_path / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / name, destination)
-    shutil.copytree(ROOT / "examples", tmp_path / "examples")
-    return tmp_path
+    return copy_documented_tree(tmp_path, ROOT)
 
 
 @pytest.mark.parametrize(

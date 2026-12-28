@@ -1,4 +1,9 @@
-"""Exercise the complete single-crate Lading report acceptance boundary."""
+"""Exercise the complete single-crate Lading report acceptance boundary.
+
+Feed representative Lading sections into release_rehearsal to check that
+the reusable packaging job accepts only one matching archive outcome.
+Generated cases in release_candidate_properties_test complement these examples.
+"""
 
 import sys
 from pathlib import Path

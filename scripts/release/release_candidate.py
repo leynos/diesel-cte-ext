@@ -6,8 +6,10 @@ its identity. Lading consumes ``digests`` before it uploads any bytes.
 """
 
 import argparse
+import os
 import sys
 import tarfile
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -26,7 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
         Parser with command-specific required arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", required=True)
     required = {
         "record": ("manifest-path", "package-directory", "commit"),
         "check": ("package-directory", "commit"),
@@ -36,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
         "check-rehearsal": ("report",),
     }
     for name, options in required.items():
-        command = commands.add_parser(name)
+        command = subparsers.add_parser(name)
         command.add_argument("--candidate", required=True, type=Path)
         command.add_argument("--tag", default="")
         for option in options:
@@ -45,7 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
+def execute(
+    args: argparse.Namespace,
+    *,
+    opener: Opener = urlopen,
+    summary_path: Path | None = None,
+) -> None:
     """Dispatch a parsed command after reading its validated candidate.
 
     Parameters
@@ -54,6 +61,8 @@ def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
         Parsed command name and the paths required by that command.
     opener : Opener
         Registry transport forwarded only to network commands.
+    summary_path : Path | None
+        Explicit destination for the survey decision summary.
 
     Raises
     ------
@@ -70,7 +79,9 @@ def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
         return
     candidate = read_candidate(args.candidate)
     if args.command == "survey":
-        commands.write_survey(args.github_output, candidate, opener=opener)
+        commands.write_survey(
+            args.github_output, candidate, opener=opener, summary_path=summary_path
+        )
         return
     if args.command == "verify":
         commands.verify_candidate(
@@ -91,7 +102,12 @@ def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
     commands.check_rehearsal(args.report, candidate)
 
 
-def main(argv: list[str] | None = None, *, opener: Opener = urlopen) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    opener: Opener = urlopen,
+    environment: Mapping[str, str] | None = None,
+) -> int:
     """Execute a release command and return a nonzero result on refusal.
 
     Parameters
@@ -100,6 +116,9 @@ def main(argv: list[str] | None = None, *, opener: Opener = urlopen) -> int:
         Command arguments, or None to read the process arguments.
     opener : Opener
         Injectable registry transport supplied at the command boundary.
+    environment : Mapping[str, str] | None
+        Explicit process environment used to select GITHUB_STEP_SUMMARY.
+        None leaves summary output disabled, including direct test calls.
 
     Returns
     -------
@@ -112,13 +131,17 @@ def main(argv: list[str] | None = None, *, opener: Opener = urlopen) -> int:
         Required arguments are absent or command syntax is invalid.
     """
     args = build_parser().parse_args(argv)
+    summary = (
+        environment.get("GITHUB_STEP_SUMMARY") if environment is not None else None
+    )
+    summary_path = Path(summary) if summary else None
     try:
-        execute(args, opener=opener)
+        execute(args, opener=opener, summary_path=summary_path)
     except (ValueError, OSError, KeyError, TypeError, tarfile.TarError) as error:
-        print(f"release candidate refused: {error}", file=sys.stderr)
+        print(f"release candidate refused ({args.command}): {error}", file=sys.stderr)
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(environment=os.environ))

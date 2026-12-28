@@ -1,7 +1,14 @@
-"""Reject unsafe registry responses and malformed archive metadata before release."""
+"""Reject unsafe registry responses and malformed archive metadata before release.
+
+The release_registry and release_artifact adapters must refuse inconsistent
+or oversized responses. Synthetic archives and release_http_fakes exercise
+these boundaries before publication or GitHub release creation.
+"""
 
 import hashlib
 import io
+import json
+import re
 import sys
 import tarfile
 from pathlib import Path
@@ -11,20 +18,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/release"))
 import release_artifact as artifact
 import release_registry as registry
-from release_cli_test import COMMIT, VERSION
+from release_cli_test import COMMIT, VERSION, release
 from release_http_fakes import RegistryHTTP, version_metadata
-
-
-@pytest.fixture
-def candidate() -> dict[str, str]:
-    """Provide a complete tagged candidate for registry refusal tests."""
-    return {
-        "name": "diesel-cte-ext",
-        "version": VERSION,
-        "tag": f"v{VERSION}",
-        "commit": COMMIT,
-        "sha256": "b" * 64,
-    }
 
 
 def test_registry_checksum_precedes_archive(candidate: dict[str, str]) -> None:
@@ -97,7 +92,7 @@ def test_archive_missing_vcs(tmp_path: Path) -> None:
     """A Cargo archive without source provenance must never qualify."""
     path = tmp_path / "missing-vcs.crate"
     archive_with_vcs(path, None)
-    with pytest.raises(KeyError, match=".cargo_vcs_info.json"):
+    with pytest.raises(KeyError, match=re.escape(".cargo_vcs_info.json")):
         artifact.inspect_archive(path, VERSION, COMMIT)
 
 
@@ -105,7 +100,9 @@ def test_archive_nonregular_vcs(tmp_path: Path) -> None:
     """A directory bearing the VCS filename cannot supply source provenance."""
     path = tmp_path / "directory-vcs.crate"
     archive_with_vcs(path, tarfile.DIRTYPE)
-    with pytest.raises(ValueError, match="invalid archive member .cargo_vcs_info.json"):
+    with pytest.raises(
+        ValueError, match=re.escape("invalid archive member .cargo_vcs_info.json")
+    ):
         artifact.inspect_archive(path, VERSION, COMMIT)
 
 
@@ -128,3 +125,40 @@ def test_archive_oversized_manifest(
     monkeypatch.setattr(artifact.validation, "LIMIT", size - 1)
     with pytest.raises(ValueError, match=r"invalid archive member Cargo\.toml"):
         artifact.inspect_archive(path, VERSION, COMMIT)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [b'{"version":"x"}', b'{"version":null}', b"{}", b"[]", b"null"],
+)
+def test_malformed_registry_survey(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    candidate: dict[str, str],
+    response: bytes,
+) -> None:
+    """Refuse unexpected JSON shapes without emitting a publication decision.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for the input record and GitHub output.
+    capsys : pytest.CaptureFixture[str]
+        Capture the public refusal diagnostic.
+    candidate : dict[str, str]
+        Valid input so execution reaches the HTTP boundary.
+    response : bytes
+        Valid JSON with an invalid envelope or version field.
+    """
+    record = tmp_path / "candidate.json"
+    record.write_text(json.dumps(candidate), encoding="utf-8")
+    output = tmp_path / "github-output"
+    args = ["survey", "--candidate", str(record), "--github-output", str(output)]
+    status = release.main(args, opener=lambda *a, **kw: io.BytesIO(response))
+    assert status == 1, "an invalid registry response must fail the survey"
+    error = capsys.readouterr().err
+    assert error.startswith(
+        "release candidate refused (survey): invalid registry response"
+    ), "refusal must identify the registry response"
+    assert "Traceback" not in error, "registry shape errors must be handled"
+    assert not output.exists(), "a failed survey must not authorize publication"

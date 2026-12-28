@@ -81,11 +81,15 @@ with a prerelease suffix are marked as prereleases.
 
 ## Recover an interrupted run
 
-Inspect crates.io and the retained record first. For a transient lookup or
-indexing failure, wait for the registry to settle and rerun the original tag
-workflow. Keep the tag fixed. A matching published version skips upload and
-proceeds to verification. An unpublished version can resume publication after
-approval. A yanked version or different checksum requires investigation and a
-new version. Never replace a public release or move a tag to repair it. If only
-the GitHub step failed, check the draft and rerun that step to complete the
-attachments. An already public release is left alone.
+Inspect crates.io and the retained record first. The survey log and GitHub step
+summary show the crate, version, checksum availability and decision.
+Verification logs the matched revision and tag after checking registry bytes.
+For a transient lookup or indexing failure, wait for the registry to settle and
+rerun the original tag workflow. Keep the tag fixed. A matching published
+version skips upload and proceeds to verification. An unpublished version can
+resume publication after approval. A yanked version or different checksum
+requires investigation and a new version. Never replace a public release or
+move a tag to repair it. If only the GitHub step failed, check the draft and
+rerun that step to complete the attachments. Only an explicit
+`release not found` result permits draft creation. Resolve other lookup
+failures before retrying. An already public release is left alone.

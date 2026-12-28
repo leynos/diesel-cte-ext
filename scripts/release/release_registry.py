@@ -1,4 +1,9 @@
-"""Observe public registry state and compare it with qualified candidate bytes."""
+"""Observe public registry state and compare it with qualified candidate bytes.
+
+The survey and verification operations in release_commands use an injected
+HTTP transport. Survey distinguishes an absent version from a matching
+release. Verification also compares the downloaded bytes before announcement.
+"""
 
 import hashlib
 import json
@@ -34,8 +39,14 @@ def fetch_registry_checksum(
 
     Raises
     ------
-    ValueError, OSError
-        Invalid candidate state or a failed file or network operation.
+    json.JSONDecodeError
+        The registry returned invalid JSON.
+    ValueError
+        Malformed, oversized or inconsistent registry response.
+    OSError
+        Transport failure or HTTP error other than a missing version.
+    KeyError
+        The caller supplied an unvalidated candidate without a version.
     """
     request = Request(
         f"https://crates.io/api/v1/crates/{NAME}/{candidate['version']}",
@@ -49,14 +60,18 @@ def fetch_registry_checksum(
             return None
         raise
     require(len(data) <= validation.LIMIT, "registry response exceeds limit")
-    metadata = json.loads(data)["version"]
+    match json.loads(data):
+        case {"version": dict() as metadata}:
+            pass
+        case _:
+            raise ValueError("invalid registry response: expected a version object")
     require(
         metadata.get("crate") == NAME
-        and metadata["num"] == candidate["version"]
-        and metadata["yanked"] is False,
+        and metadata.get("num") == candidate["version"]
+        and metadata.get("yanked") is False,
         "registry version differs or is yanked",
     )
-    checksum = metadata["checksum"]
+    checksum = metadata.get("checksum")
     require(
         isinstance(checksum, str) and bool(re.fullmatch(r"[0-9a-f]{64}", checksum)),
         "invalid registry checksum",

@@ -2,6 +2,9 @@
 
 The oracle describes complete documents as ordinary lines interleaved with
 marked blocks. It does not use the production scanner, marker regex or state.
+These properties complement documentation_contracts_test with generated marker,
+fence and body orderings. They compare loader.parse with a complete-document
+grammar and check source diagnostics without invoking the CLI or Cargo.
 """
 
 import re

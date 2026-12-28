@@ -1,4 +1,11 @@
-"""Explicit semantic dispositions for every maintained documentation example."""
+"""Explicit semantic dispositions for every maintained documentation example.
+
+The documentation gate uses these identifiers to require a semantic disposition
+for every maintained example. The tables distinguish historical manifests, live
+dependency declarations, controlled commands and Rust execution contracts.
+The entrypoint validates membership while generation.py and rust.py consume the
+corresponding declarations and drivers.
+"""
 
 # Historical manifests describe the old release and must retain that meaning.
 HISTORICAL: dict[str, list[str]] = {

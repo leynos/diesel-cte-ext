@@ -1,4 +1,9 @@
-"""Exercise the release commands used by the workflows against real archives."""
+"""Exercise the release commands used by the workflows against real archives.
+
+These contracts exercise record, survey and verification through the public CLI
+with retained archives and controlled HTTP responses. Shared fixtures supply
+qualified package paths so command wiring is tested alongside its refusal paths.
+"""
 
 from __future__ import annotations
 
@@ -45,18 +50,6 @@ def archive_file(directory: Path, commit: str = COMMIT, dirty: bool = False) -> 
             info.size = len(content)
             archive.addfile(info, io.BytesIO(content))
     return path
-
-
-@pytest.fixture
-def candidate() -> dict[str, str]:
-    """Return a tagged candidate usable by the pure registry boundary."""
-    return {
-        "name": registry.NAME,
-        "version": VERSION,
-        "tag": f"v{VERSION}",
-        "commit": COMMIT,
-        "sha256": "b" * 64,
-    }
 
 
 @pytest.fixture
@@ -329,7 +322,7 @@ def test_main_refusal(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
         == 1
     ), "Expected release.main(['digests', '--candidate', str(path)]) == 1"
     error = capsys.readouterr().err
-    assert error.startswith("release candidate refused: "), (
+    assert error.startswith("release candidate refused (digests): "), (
         "CLI must identify candidate refusals on stderr"
     )
     assert "missing or unknown fields" in error, (
