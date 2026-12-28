@@ -310,3 +310,26 @@ def test_missing_documented_example(documented_tree: Path) -> None:
     (documented_tree / "examples/sqlite_fibonacci.rs").unlink()
     with pytest.raises(ValueError, match="documented example target does not exist"):
         validate(documented_tree, lambda target: None)
+
+
+def test_reject_unavailable_historical_feature(documented_tree: Path) -> None:
+    """Reject the dependency name as a v0.3.0 feature.
+
+    Parameters
+    ----------
+    documented_tree : Path
+        Copy of the shipped documents and package metadata.
+    """
+    validate(documented_tree, lambda target: None)
+    guide = documented_tree / "docs/v0-4-0-migration-guide.md"
+    original = guide.read_text(encoding="utf-8")
+    before = 'version = "0.3", features = ["async"]'
+    assert original.count(before) == 1, "the historical async example must be unique"
+    guide.write_text(
+        original.replace(before, 'version = "0.3", features = ["diesel-async"]'),
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        ValueError, match=r"migration-guide\.md:[0-9]+:.*dependency version"
+    ):
+        validate(documented_tree, lambda target: None)

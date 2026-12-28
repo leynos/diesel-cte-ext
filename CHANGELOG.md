@@ -7,9 +7,10 @@
 ### Breaking changes
 
 - Upgrade to Rust 1.88 and Diesel 2.4. Async consumers need `diesel-async`
-  0.10 and the explicit `async` feature. The implicit `diesel-async` feature
-  has been removed. The [migration guide](docs/v0-4-0-migration-guide.md) shows
-  the exact beta requirement and backend combinations.
+  0.10 and the explicit `async` feature. Backend features no longer activate
+  the optional async dependency. The
+  [migration guide](docs/v0-4-0-migration-guide.md) shows the exact beta
+  requirement and backend combinations.
 
 ### Contributors
 
@@ -41,10 +42,9 @@
   backend, so PostgreSQL-only consumers can use
   `default-features = false, features = ["postgres"]` without compiling SQLite
   or the async stack. `async` is now the only feature that adds `diesel-async`
-  (the implicit `diesel-async` feature is gone), and it enables only the
-  selected backend. Consumers that previously relied on Cargo feature
-  unification to obtain `diesel-async` or the other backend should declare the
-  `async` or backend feature explicitly
+  and it enables only the selected backend. Consumers that previously relied on
+  Cargo feature unification to obtain `diesel-async` or the other backend
+  should declare the `async` or backend feature explicitly
   ([#204](https://github.com/leynos/diesel-cte-ext/issues/204)). See the
   [migration guide](docs/v0-4-0-migration-guide.md).
 - Adopt `pgtestkit` 0.9.1 as the dev-only embedded PostgreSQL test harness,

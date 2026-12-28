@@ -10,7 +10,7 @@ corresponding declarations and drivers.
 # Historical manifests describe the old release and must retain that meaning.
 HISTORICAL: dict[str, list[str]] = {
     "migration-before-async": ["postgres"],
-    "migration-before-feature": ["postgres", "diesel-async"],
+    "migration-before-feature": ["async"],
     "migration-before-backend": [],
 }
 MANIFESTS: dict[str, tuple[list[str], bool]] = {
@@ -18,7 +18,7 @@ MANIFESTS: dict[str, tuple[list[str], bool]] = {
     "guide-postgres": (["postgres"], False),
     "guide-sqlite": (["sqlite"], False),
     "migration-after-async": (["postgres", "async"], True),
-    "migration-after-feature": (["postgres", "async"], True),
+    "migration-after-feature": (["async"], True),
     "migration-after-backend": (["postgres"], False),
 }
 # Cargo example commands execute their maintained in-memory SQLite programs.

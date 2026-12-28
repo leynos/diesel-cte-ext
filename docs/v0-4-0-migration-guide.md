@@ -3,13 +3,13 @@
 ## Who should read this
 
 Consumers that enabled a backend feature and relied on it also enabling
-`diesel-async`, named the implicit `diesel-async` feature directly, or use
-Diesel 2.3 or Rust older than 1.88. Backend features no longer activate the
-optional asynchronous stack; only the `async` feature does. The dependency
-lines move to Diesel 2.4 and `diesel-async` 0.10, and the declared MSRV moves
-to Rust 1.88 so fresh synchronous Diesel 2.4 consumers resolve. Synchronous
-consumers that never relied on the removed feature behaviour need no feature
-change, but must use Diesel 2.4 and Rust 1.88 or newer.
+`diesel-async`, or use Diesel 2.3 or Rust older than 1.88. Backend features no
+longer activate the optional asynchronous stack; only the `async` feature does.
+The dependency lines move to Diesel 2.4 and `diesel-async` 0.10, and the
+declared MSRV moves to Rust 1.88 so fresh synchronous Diesel 2.4 consumers
+resolve. Synchronous consumers that never relied on the removed feature
+behaviour need no feature change, but must use Diesel 2.4 and Rust 1.88 or
+newer.
 
 The rationale and rejected alternatives are in
 [ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md) and
@@ -18,21 +18,25 @@ The rationale and rejected alternatives are in
 Once the beta is available, use `=0.4.0-beta1` for the migration trial. Cargo
 excludes prereleases from the stable `0.4` requirement. Regenerate the consumer
 lockfile and inspect the normal dependency tree for the selected backend. A
-synchronous consumer should resolve Diesel 2.4 without `diesel-async`. For
-bundled SQLite, check that `libsqlite3-sys` is at least 0.39.
+synchronous consumer should resolve Diesel 2.4 without `diesel-async`. The
+packaged consumers with Diesel 2.4.1 resolved `libsqlite3-sys` 0.39.1 for
+bundled SQLite and 0.40.0 for system SQLite.
 
 ## Impact at a glance
 
-| Priority    | Area                        | What to do                                        |
-| ----------- | --------------------------- | ------------------------------------------------- |
-| Required    | Async connections           | Add `async` alongside the backend feature.        |
-| Required    | `diesel-async` feature name | Remove it; use `async` instead.                   |
-| Required    | Dependencies and toolchain  | Use Diesel 2.4, diesel-async 0.10, and Rust 1.88. |
-| Recommended | Single-backend consumers    | Disable default features and pick a backend.      |
+| Priority    | Area                       | What to do                                        |
+| ----------- | -------------------------- | ------------------------------------------------- |
+| Required    | Async connections          | Add `async` alongside the backend feature.        |
+| Required    | Dependencies and toolchain | Use Diesel 2.4, diesel-async 0.10, and Rust 1.88. |
+| Recommended | Single-backend consumers   | Disable default features and pick a backend.      |
 
 _Table 1: Obligations when moving from v0.3.0 to v0.4.0-beta1._
 
-## 1. Add `async` where asynchronous connections are used
+## 1. Enable the extension's asynchronous implementations
+
+In v0.3.0, backend selection activated the optional dependency through strong
+feature forwarding. The extension's async implementations still required
+`async`. The following change enables those implementations explicitly.
 
 ### Before
 
@@ -51,14 +55,18 @@ version = "=0.4.0-beta1"
 features = ["postgres", "async"]
 ```
 
-## 2. Replace the implicit `diesel-async` feature
+## 2. Keep an existing async configuration
+
+Both versions expose `async` and use `dep:diesel-async`, which suppresses
+Cargo's implicit feature for that dependency. A consumer already using `async`
+with the default backends can keep its feature list.
 
 ### Before
 
 <!-- tested-example: migration-before-feature -->
 ```toml
 [dependencies]
-diesel-cte-ext = { version = "0.3", features = ["postgres", "diesel-async"] }
+diesel-cte-ext = { version = "0.3", features = ["async"] }
 ```
 
 ### After
@@ -67,7 +75,7 @@ diesel-cte-ext = { version = "0.3", features = ["postgres", "diesel-async"] }
 ```toml
 [dependencies.diesel-cte-ext]
 version = "=0.4.0-beta1"
-features = ["postgres", "async"]
+features = ["async"]
 ```
 
 ## 3. Optionally select a single backend
@@ -100,18 +108,17 @@ features = ["postgres"]
 Synchronous `RecursiveCTEExt` implementations for `PgConnection` and
 `SqliteConnection` are unchanged. The default feature set remains
 `["sqlite", "postgres"]`, so existing consumers keep both synchronous backends.
-The CTE helper signatures remain available. Replace the removed implicit
-`diesel-async` feature with `async` as described above.
+The CTE helper signatures remain available.
 
 ## Dependency and toolchain changes
 
 - `diesel-cte-ext` now requires Diesel `2.4`; the previous resolution could use
   Diesel 2.3 through `diesel-async` 0.9. A synchronous consumer that requires
-  Diesel `~2.4.0` can select it with either backend, including `libsqlite3-sys`
-  0.39 or newer.
+  Diesel `~2.4.0` can select it with either backend, and Diesel 2.4.1 requires
+  `libsqlite3-sys` below 0.41.0 for SQLite.
 - The `async` feature now uses `diesel-async` `0.10`. Async consumers must use
   a matching `diesel-async` 0.10 dependency when they name it directly.
-- The declared MSRV moves from Rust 1.86 to Rust 1.88 because Diesel 2.4 and
+- The beta declares Rust 1.88 as its MSRV because Diesel 2.4 and
   `diesel-async` 0.10 both require Rust 1.88. Cargo's `rust-version` applies to
   the whole package, including synchronous-only builds.
 - `WithCte` and `WithRecursive` now implement Diesel 2.4's
@@ -124,7 +131,6 @@ decision.
 ## Migration checklist
 
 - [ ] Add `async` to every dependency that opens `diesel_async` connections.
-- [ ] Replace any `diesel-async` feature name with `async`.
 - [ ] Update Diesel to 2.4, `diesel-async` to 0.10, and the toolchain to Rust
       1.88 or newer.
 - [ ] Run the build and confirm the expected backend crates are present.
