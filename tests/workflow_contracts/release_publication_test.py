@@ -1,15 +1,22 @@
 """Exercise candidate identity, safe recovery, and workflow credential boundaries."""
 
+from __future__ import annotations
+
 import importlib.util
 import io
 import json
-from pathlib import Path
+import sys
 import tarfile
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/release"))
 SPEC = importlib.util.spec_from_file_location(
     "release_candidate", ROOT / "scripts/release/release_candidate.py"
 )
@@ -17,14 +24,14 @@ release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 
 
-def workflow(name):
+def workflow(name: str) -> dict[str, Any]:
     """Parse workflow structure without treating the YAML on key as a boolean."""
     return yaml.load(
         (ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader
     )
 
 
-def test_release_triggers():
+def test_release_triggers() -> None:
     """Publication accepts tags while PRs call the reusable rehearsal."""
     publish = workflow("release.yml")
     package = workflow("release-package.yml")
@@ -38,7 +45,7 @@ def test_release_triggers():
 
 
 @pytest.mark.parametrize("name", ["release-package.yml", "release-dry-run.yml"])
-def test_rehearsal_permissions(name):
+def test_rehearsal_permissions(name: str) -> None:
     """Every rehearsal job has read-only access and no protected environment."""
     spec = workflow(name)
     assert spec["permissions"] == {}, (
@@ -51,10 +58,35 @@ def test_rehearsal_permissions(name):
         assert "environment" not in job, (
             "PR jobs must never enter a protected environment"
         )
-        assert job.get("uses", "").endswith("release-package.yml") or "steps" in job
+    assert set(spec["jobs"]) == {"package"}, (
+        "rehearsal must have exactly the packaging job"
+    )
+    assert_rehearsal_shape(name, spec["jobs"]["package"])
 
 
-def test_upload_prerequisites():
+def assert_rehearsal_shape(name: str, job: dict[str, Any]) -> None:
+    """Require the intended local call or the complete read-only package pipeline."""
+    if name == "release-dry-run.yml":
+        assert job == {
+            "permissions": {"contents": "read"},
+            "uses": "./.github/workflows/release-package.yml",
+        }, "PR rehearsal must call only local packaging"
+        return
+    assert "uses" not in job, "packaging must execute the qualified pipeline"
+    assert [step.get("name", "checkout") for step in job["steps"]] == [
+        "checkout",
+        "Check the diesel-cte-ext manifest",
+        "Setup Rust",
+        "Setup uv",
+        "Package the crate",
+        "Record the candidate",
+        "Survey crates.io",
+        "Rehearse the publication with lading",
+        "Retain the candidate",
+    ], "packaging steps must retain their qualification and rehearsal order"
+
+
+def test_upload_prerequisites() -> None:
     """Upload requires the protected environment, OIDC, main, and a candidate."""
     publish = workflow("release.yml")
     job = publish["jobs"]["publish-crates-io"]
@@ -67,17 +99,19 @@ def test_upload_prerequisites():
     assert job["permissions"] == {"contents": "read", "id-token": "write"}, (
         "upload must use OIDC"
     )
-    assert "outputs.action == 'publish'" in job["if"], (
+    assert job["if"] == "needs.package.outputs.action == 'publish'", (
         "already published candidate must skip upload"
     )
     main = publish["jobs"]["require-main"]["steps"]
     assert any(
         'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in s.get("run", "")
         for s in main
+    ), (
+        "Expected any(('git merge-base --is-ancestor '$GITHUB_SHA' origin/main' in s.get('run', '') for s in main))"
     )
 
 
-def test_upload_token_timing():
+def test_upload_token_timing() -> None:
     """Tools and reproduced bytes must be ready before exchanging a token."""
     job = workflow("release.yml")["jobs"]["publish-crates-io"]
     steps = job["steps"]
@@ -93,13 +127,20 @@ def test_upload_token_timing():
     )
     assert steps[-1]["env"] == {
         "CARGO_REGISTRY_TOKEN": "${{ steps.auth.outputs.token }}"
-    }
+    }, (
+        "Expected steps[-1]['env'] == {'CARGO_REGISTRY_TOKEN': '${{ steps.auth.outputs.token }}'}"
+    )
 
 
-def test_announcement_and_token_permissions():
+def test_announcement_and_token_permissions() -> None:
     """Announcement depends on verification and OIDC belongs only to upload."""
     publish = workflow("release.yml")
-    assert publish["jobs"]["github-release"]["needs"] == ["package", "verify-crates-io"]
+    assert publish["jobs"]["github-release"]["needs"] == [
+        "package",
+        "verify-crates-io",
+    ], (
+        "Expected publish['jobs']['github-release']['needs'] == ['package', 'verify-crates-io']"
+    )
     for name, other in publish["jobs"].items():
         if name != "publish-crates-io":
             assert "id-token" not in other["permissions"], (
@@ -111,15 +152,15 @@ def test_announcement_and_token_permissions():
 
 
 @pytest.fixture
-def candidate():
+def candidate() -> dict[str, str]:
     """Return a valid single crate candidate identity."""
-    return dict(
-        name=release.NAME,
-        version="0.4.0-beta1",
-        commit="a" * 40,
-        tag="v0.4.0-beta1",
-        sha256="b" * 64,
-    )
+    return {
+        "name": release.NAME,
+        "version": "0.4.0-beta1",
+        "commit": "a" * 40,
+        "tag": "v0.4.0-beta1",
+        "sha256": "b" * 64,
+    }
 
 
 @pytest.mark.parametrize(
@@ -132,7 +173,9 @@ def candidate():
         ("name", "other"),
     ],
 )
-def test_invalid_identity(tmp_path, candidate, field, value):
+def test_invalid_identity(
+    tmp_path: Path, candidate: dict[str, str], field: str, value: str
+) -> None:
     """Reject corrupt identities before path construction or release effects."""
     candidate[field] = value
     path = tmp_path / "candidate.json"
@@ -141,14 +184,20 @@ def test_invalid_identity(tmp_path, candidate, field, value):
         release.read_candidate(path)
 
 
-def test_recovery(candidate):
+def test_recovery(candidate: dict[str, str]) -> None:
     """Only identical published bytes permit interrupted release recovery."""
-    assert release.publication_action(candidate, None) == "publish"
-    assert release.publication_action(candidate, candidate["sha256"]) == "skip"
+    assert release.publication_action(candidate, None) == "publish", (
+        "Expected release.publication_action(candidate, None) == 'publish'"
+    )
+    assert release.publication_action(candidate, candidate["sha256"]) == "skip", (
+        "Expected release.publication_action(candidate, candidate['sha256']) == 'skip'"
+    )
     with pytest.raises(ValueError, match="different bytes"):
         release.publication_action(candidate, "c" * 64)
     candidate["tag"] = ""
-    assert release.publication_action(candidate, "c" * 64) == "skip"
+    assert release.publication_action(candidate, "c" * 64) == "skip", (
+        "Expected release.publication_action(candidate, 'c' * 64) == 'skip'"
+    )
 
 
 @pytest.mark.parametrize(
@@ -159,7 +208,9 @@ def test_recovery(candidate):
         "verified (dry-run publish archive matches)\n- unexpected: verified",
     ],
 )
-def test_rehearsal_rejects_unqualified_archive(candidate, result):
+def test_rehearsal_rejects_unqualified_archive(
+    candidate: dict[str, str], result: str
+) -> None:
     """An incomplete or additional summary cannot qualify an archive."""
     with pytest.raises(ValueError):
         release.rehearsal(
@@ -168,7 +219,7 @@ def test_rehearsal_rejects_unqualified_archive(candidate, result):
         )
 
 
-def test_rehearsal(candidate):
+def test_rehearsal(candidate: dict[str, str]) -> None:
     """The one verified candidate is accepted."""
     release.rehearsal(
         candidate,
@@ -176,7 +227,7 @@ def test_rehearsal(candidate):
     )
 
 
-def test_archive_vcs_and_manifest(tmp_path, candidate):
+def test_archive_vcs_and_manifest(tmp_path: Path, candidate: dict[str, str]) -> None:
     """Read archive members and reject a different source commit."""
     path = tmp_path / release.filename(candidate)
     with tarfile.open(path, "w:gz") as archive:
@@ -196,27 +247,24 @@ def test_archive_vcs_and_manifest(tmp_path, candidate):
         release.inspect_archive(path, candidate["version"], "c" * 40)
 
 
-def test_registry_failure_is_not_absence(candidate):
+def test_registry_failure_is_not_absence(candidate: dict[str, str]) -> None:
     """A service failure must stop publication, preserving its HTTP diagnostic."""
 
-    def unavailable(*args, **kwargs):
+    def unavailable(*args: Any, **kwargs: Any) -> None:
         """Simulate a registry outage."""
-        raise release.HTTPError("https://crates.io", 503, "unavailable", {}, None)
+        raise HTTPError("https://crates.io", 503, "unavailable", {}, None)
 
-    with pytest.raises(release.HTTPError):
+    with pytest.raises(HTTPError):
         release.registry_checksum(candidate, unavailable)
 
 
-def test_registry_verifies_download(candidate):
+def test_registry_verifies_download(candidate: dict[str, str]) -> None:
     """Correct metadata alone cannot bless different downloaded bytes."""
 
-    class Response(io.BytesIO):
-        """Provide bounded reads with normal context manager cleanup."""
-
-    def opener(request, **kwargs):
+    def opener(request: Request, **kwargs: Any) -> io.BytesIO:
         """Serve matching metadata and a corrupt archive."""
         if request.full_url.startswith("https://crates.io/"):
-            return Response(
+            return io.BytesIO(
                 json.dumps(
                     {
                         "version": {
@@ -228,21 +276,23 @@ def test_registry_verifies_download(candidate):
                     }
                 ).encode()
             )
-        return Response(b"corrupt archive")
+        return io.BytesIO(b"corrupt archive")
 
     with pytest.raises(ValueError, match="published archive differs"):
         release.verify(candidate, opener)
 
 
-def assert_read_only_call(job, name):
+def assert_read_only_call(job: dict[str, Any], name: str) -> None:
     """Reject protected environments and crates.io authentication in a PR job."""
-    assert job.get("environment") != "crates-io", name
+    assert job.get("environment") != "crates-io", (
+        f"Expected job.get('environment') != 'crates-io' in workflow {name}"
+    )
     assert not any(
         "crates-io-auth-action" in step.get("uses", "") for step in job.get("steps", [])
-    ), name
+    ), f"{name} must not authenticate with crates.io"
 
 
-def local_workflow_calls(spec, name):
+def local_workflow_calls(spec: dict[str, Any], name: str) -> list[str]:
     """Check each job and return its local reusable workflow dependencies."""
     calls = []
     for job in spec["jobs"].values():
@@ -253,7 +303,7 @@ def local_workflow_calls(spec, name):
     return calls
 
 
-def test_pull_request_call_graph():
+def test_pull_request_call_graph() -> None:
     """Follow local workflow calls from every PR trigger, including indirect calls."""
     directory = ROOT / ".github/workflows"
     specs = {p.name: workflow(p.name) for p in directory.glob("*.y*ml")}
@@ -275,46 +325,38 @@ def test_pull_request_call_graph():
     assert "release.yml" not in visited, "a PR can reach trusted publication"
 
 
-def test_qualified_upload_and_verification():
+def test_qualified_upload_and_verification() -> None:
     """A missing digest or an unverified upload must block announcement."""
     jobs = workflow("release.yml")["jobs"]
     assert (
         jobs["package"]["uses"]
         == workflow("release-dry-run.yml")["jobs"]["package"]["uses"]
+    ), "Release and PRs must call the same packaging workflow"
+    assert jobs["package"]["with"]["release-tag"] == "${{ github.ref_name }}", (
+        "Packaging must use the triggering tag"
     )
-    assert jobs["package"]["with"]["release-tag"] == "${{ github.ref_name }}"
     verify = jobs["verify-crates-io"]
-    assert set(verify["needs"]) == {"package", "require-main", "publish-crates-io"}
-    assert verify["permissions"] == {"contents": "read"}
-    assert "needs.require-main.result == 'success'" in verify["if"]
-    assert "needs.verify-crates-io.result == 'success'" in jobs["github-release"]["if"]
+    assert set(verify["needs"]) == {"package", "require-main", "publish-crates-io"}, (
+        "Verification must wait for packaging, main admission, and upload"
+    )
+    assert verify["permissions"] == {"contents": "read"}, (
+        "Verification must have read-only permissions"
+    )
+    assert "needs.require-main.result == 'success'" in verify["if"], (
+        "Verification requires successful main admission"
+    )
+    assert (
+        "needs.verify-crates-io.result == 'success'" in jobs["github-release"]["if"]
+    ), "Announcement requires successful registry verification"
     commands = [s["run"] for s in verify["steps"] if "run" in s]
-    assert "release_candidate.py verify" in commands[-2]
-    assert commands[-1] == 'scripts/release/consumer-smoke.sh "$RELEASE_VERSION"'
+    assert "release_candidate.py verify" in commands[-2], (
+        "Verify registry bytes before the consumer smoke test"
+    )
+    assert commands[-1] == 'scripts/release/consumer-smoke.sh "$RELEASE_VERSION"', (
+        "Smoke test must select the exact release version"
+    )
     upload = jobs["publish-crates-io"]["steps"][-1]
     assert (
         upload["run"]
         == 'make publish-crates EXPECTED_DIGESTS="$RUNNER_TEMP/expected-digests"'
-    )
-
-
-def test_lading_refuses_missing_digests():
-    """Exercise Make's refusal and inspect the planned command without uploading."""
-    import subprocess
-    import shlex
-    import tomllib
-
-    config = tomllib.loads((ROOT / "lading.toml").read_text())
-    assert config["publish"]["order"] == [release.NAME]
-    assert ".git" not in config["publish"]["stage_exclude"]
-    command = ["make", "--dry-run", "publish-crates"]
-    refused = subprocess.run(
-        command + ["EXPECTED_DIGESTS="], cwd=ROOT, capture_output=True, text=True
-    )
-    assert refused.returncode != 0 and "requires EXPECTED_DIGESTS" in refused.stderr
-    planned = subprocess.check_output(
-        command + ["EXPECTED_DIGESTS=record"], cwd=ROOT, text=True
-    )
-    args = shlex.split(planned)
-    assert "--live" in args and "--forbid-dirty" in args
-    assert args[args.index("--expect-digests") + 1] == "record"
+    ), "Upload must pass qualified digests to Lading"

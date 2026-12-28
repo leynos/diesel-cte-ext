@@ -1,15 +1,17 @@
 """Exercise maintained-document corruption and parser failure diagnostics."""
 
 import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from documentation_contracts.loader import DOCUMENTS, load, parse
-from test_documentation_contracts import validate
+from test_documentation_contracts import prepare, validate
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,22 +29,38 @@ ROOT = Path(__file__).resolve().parents[2]
     ],
 )
 def test_parser_rejects_bad_structure(body: str, reason: str) -> None:
-    """Malformed structures cannot silently escape the example inventory."""
+    """Malformed structures cannot silently escape the example inventory.
+
+    Parameters
+    ----------
+    body : str
+        Malformed Markdown supplied by the parametrized regression case.
+    reason : str
+        Expected diagnostic fragment identifying the malformed structure.
+    """
     with pytest.raises(ValueError, match=rf"guide.md:[0-9]+:.*{reason}"):
         parse(body, "guide.md")
 
 
 @pytest.fixture
 def documented_tree(tmp_path: Path) -> Path:
-    """Copy shipped documents so negative controls exercise the actual gate."""
-    for name in (*DOCUMENTS, "Cargo.toml", "Makefile"):
+    """Copy shipped documents so negative controls exercise the actual gate.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Pytest-owned temporary directory isolated to this test invocation.
+
+    Returns
+    -------
+    Path
+        Copied repository tree containing documents, Cargo metadata and examples.
+    """
+    for name in (*DOCUMENTS, "Cargo.toml", "Cargo.lock", "Makefile"):
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
     shutil.copytree(ROOT / "examples", tmp_path / "examples")
-    # The command registry resolves real targets through make's dry run.
-    for name in ("scripts", ".cargo"):
-        shutil.copytree(ROOT / name, tmp_path / name)
     return tmp_path
 
 
@@ -79,8 +97,20 @@ def documented_tree(tmp_path: Path) -> Path:
 def test_corrupt_shipped_readme_fails(
     documented_tree: Path, old: str, new: str, reason: str
 ) -> None:
-    """A shipped document passes first, then its corruption fails the same gate."""
-    validate(documented_tree)
+    """A shipped document passes first, then its corruption fails the same gate.
+
+    Parameters
+    ----------
+    documented_tree : Path
+        Temporary repository tree copied from the maintained sources.
+    old : str
+        Existing maintained text selected for corruption.
+    new : str
+        Replacement text that violates a documented contract.
+    reason : str
+        Expected diagnostic fragment identifying the deliberate corruption.
+    """
+    validate(documented_tree, lambda target: None)
     if old == "dependency-version":
         dependency = tomllib.loads(load(documented_tree)["readme-dependency"].body)[
             "dependencies"
@@ -91,9 +121,100 @@ def test_corrupt_shipped_readme_fails(
     assert old in original, "negative control must mutate an existing shipped example"
     document.write_text(original.replace(old, new, 1))
     with pytest.raises(ValueError, match=reason):
-        validate(documented_tree)
+        validate(documented_tree, lambda target: None)
 
 
 def test_shipped_inventory_has_semantic_dispositions() -> None:
     """Every maintained fence has a valid, explicit execution or historical role."""
-    assert len(validate(ROOT)) == 21, "all 21 maintained examples must be tested"
+    assert len(validate(ROOT, lambda target: None)) == 21, (
+        "all 21 maintained examples must be tested"
+    )
+
+
+def test_validation_uses_only_the_injected_make_resolver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The validation boundary must never start a process on its own.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Pytest patch manager that restores temporary process or cwd changes.
+    """
+    process = Mock(
+        side_effect=AssertionError("validation must use the injected resolver")
+    )
+    monkeypatch.setattr(subprocess, "run", process)
+    targets: list[str] = []
+    validate(ROOT, targets.append)
+    assert targets == ["check-fmt", "lint", "test"], (
+        "each documented Make target must be resolved through the explicit dependency"
+    )
+    process.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error", [OSError("make unavailable"), subprocess.CalledProcessError(2, "make")]
+)
+def test_make_resolver_failures_preserve_source_diagnostics(error: Exception) -> None:
+    """Launch and exit failures must identify the owning maintained example.
+
+    Parameters
+    ----------
+    error : Exception
+        Process launch or exit error raised by the injected resolver.
+    """
+    resolver = Mock(side_effect=error)
+    with pytest.raises(
+        ValueError,
+        match=r"README\.md:[0-9]+: readme-gates: documented Make target check-fmt is unavailable",
+    ) as refusal:
+        validate(ROOT, resolver)
+    assert refusal.value.__cause__ is error, (
+        "resolution refusal must preserve its underlying failure"
+    )
+
+
+@pytest.mark.parametrize("relative", [True, False])
+def test_preparation_dependency_paths_resolve_to_the_repository(
+    documented_tree: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    relative: bool,
+) -> None:
+    """Both generated manifest forms must resolve the root selected by the caller.
+
+    Parameters
+    ----------
+    documented_tree : Path
+        Temporary repository tree copied from the maintained sources.
+    monkeypatch : pytest.MonkeyPatch
+        Pytest patch manager that restores temporary process or cwd changes.
+    relative : bool
+        Whether preparation receives a relative root instead of an absolute path.
+    """
+    monkeypatch.chdir(documented_tree)
+    root = Path(".") if relative else documented_tree
+    prepare(root, load(root))
+    output = documented_tree / "target/documentation-contracts"
+    execution = tomllib.loads((output / "Cargo.toml").read_text())
+    manifests = list((output / "consumers").glob("*/Cargo.toml"))
+    assert len(manifests) == 6, (
+        "all documented dependency declarations must receive a consumer manifest"
+    )
+    dependencies = [
+        execution["dependencies"]["diesel-cte-ext"],
+        *(
+            tomllib.loads(manifest.read_text())["patch"]["crates-io"]["diesel-cte-ext"]
+            for manifest in manifests
+        ),
+    ]
+    for manifest, dependency in zip(
+        [output / "Cargo.toml", *manifests], dependencies, strict=True
+    ):
+        path = Path(dependency["path"])
+        assert path.is_absolute(), (
+            "generated dependencies must retain the resolved absolute repository path"
+        )
+        assert (manifest.parent / path).resolve() == documented_tree.resolve(), (
+            "Cargo must resolve each generated manifest dependency to the selected repository"
+        )

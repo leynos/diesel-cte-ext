@@ -236,18 +236,18 @@ publish-crates: ## Upload only the qualified archive in the protected job
 .PHONY: prepare-documentation-contracts test-documentation-contracts
 
 prepare-documentation-contracts: fetch-locked prepare-pg-worker ## Generate and warm tests loaded directly from maintained documentation
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) build --examples --locked --offline
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) build $(BUILD_JOBS) --examples --locked --offline
 	$(PYTHON) scripts/test_documentation_contracts.py --prepare
 	$(CARGO) fetch --manifest-path target/documentation-contracts/Cargo.toml
 	@for manifest in target/documentation-contracts/consumers/*/Cargo.toml; do \
 		$(CARGO) fetch --manifest-path "$$manifest" || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }; \
-		CARGO_TARGET_DIR="$(CURDIR)/target/documentation-contracts/target" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) check --manifest-path "$$manifest" --locked --offline || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }; \
+		CARGO_TARGET_DIR="$(CURDIR)/target/documentation-contracts/target" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) check $(BUILD_JOBS) --manifest-path "$$manifest" --locked --offline || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }; \
 	done
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path target/documentation-contracts/Cargo.toml --locked --offline --no-run || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(BUILD_JOBS) --manifest-path target/documentation-contracts/Cargo.toml --locked --offline --no-run || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }
 
 test-documentation-contracts: prepare-documentation-contracts ## Execute the documentation semantic contracts offline
 	$(PYTHON) scripts/test_documentation_contracts.py --check
-	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path target/documentation-contracts/Cargo.toml --locked --offline || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run --offline --locked --example sqlite_fibonacci
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run --offline --locked --example sqlite_directory
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run --offline --locked --example sqlite_dsl_recursive
+	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(BUILD_JOBS) --manifest-path target/documentation-contracts/Cargo.toml --locked --offline || { $(PYTHON) scripts/test_documentation_contracts.py --locations; exit 1; }
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run $(BUILD_JOBS) --offline --locked --example sqlite_fibonacci
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run $(BUILD_JOBS) --offline --locked --example sqlite_directory
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) run $(BUILD_JOBS) --offline --locked --example sqlite_dsl_recursive

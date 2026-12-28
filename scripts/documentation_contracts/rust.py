@@ -1,6 +1,8 @@
 """Generate public API tests from maintained Rust bodies and controlled drivers."""
 
-PREAMBLE = """//! Executable contracts loaded from maintained documentation.
+from documentation_contracts.loader import Example
+
+PREAMBLE: str = """//! Executable contracts loaded from maintained documentation.
 #[cfg(test)]
 mod contracts {
 //! Execute registered examples through controlled database fixtures.
@@ -20,7 +22,23 @@ fn setup(conn: &mut diesel::PgConnection) -> diesel::QueryResult<()> {
 
 
 def driver(identifier: str) -> str:
-    """Return a controlled execution driver for a registered Rust example."""
+    """Return a controlled execution driver for a registered Rust example.
+
+    Parameters
+    ----------
+    identifier : str
+        Stable identifier of a registered maintained example.
+
+    Returns
+    -------
+    str
+        Rust driver that executes the bounded example or checks its semantic output.
+
+    Raises
+    ------
+    KeyError
+        The identifier has no registered driver.
+    """
     if identifier == "guide-names":
         return (
             'assert_eq!(names()?, ["child", "root"], "non-recursive names are sorted");'
@@ -72,8 +90,24 @@ def driver(identifier: str) -> str:
     assert_eq!(rows, {expected}, "{identifier} database result");'''
 
 
-def module(example) -> str:
-    """Compile an exact source body with its explicitly registered driver."""
+def module(example: Example) -> str:
+    """Compile an exact source body with its explicitly registered driver.
+
+    Parameters
+    ----------
+    example : Example
+        Parsed maintained example retaining its body and source location.
+
+    Returns
+    -------
+    str
+        Rust test module containing the exact source body and its controlled driver.
+
+    Raises
+    ------
+    KeyError
+        The identifier has no registered driver.
+    """
     identifier = example.identifier
     # Item examples declare callable functions. Statement examples require the
     # driver's scope so their resulting parts remain available for assertions.

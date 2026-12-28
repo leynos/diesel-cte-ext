@@ -8,14 +8,30 @@ import argparse
 import shlex
 import subprocess
 import tomllib
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import Any
 
-from documentation_contracts import registry, rust
-from documentation_contracts.loader import load
+from documentation_contracts import registry
+from documentation_contracts.generation import prepare
+from documentation_contracts.loader import Example, load
+from documentation_contracts.manifests import require_language, validate_manifest
 
 
-def validate_inventory(examples: dict) -> None:
-    """Require every loaded identifier to have an explicit semantic disposition."""
+def validate_inventory(examples: dict[str, Example]) -> None:
+    """Require every loaded identifier to have an explicit semantic disposition.
+
+    Parameters
+    ----------
+    examples : dict[str, Example]
+        Validated examples indexed by their unique maintained identifiers.
+
+    Raises
+    ------
+    ValueError
+        An example is unknown, untested or missing from the maintained documents.
+    """
     expected = (
         set(registry.HISTORICAL)
         | set(registry.MANIFESTS)
@@ -30,8 +46,21 @@ def validate_inventory(examples: dict) -> None:
         raise ValueError(f"documentation registry mismatch: missing={missing}")
 
 
-def validate_backend_features(features: dict, backend: str) -> None:
-    """Require the synchronous backend edge and its weak optional async edge."""
+def validate_backend_features(features: dict[str, list[str]], backend: str) -> None:
+    """Require the synchronous backend edge and its weak optional async edge.
+
+    Parameters
+    ----------
+    features : dict[str, list[str]]
+        Cargo feature declarations to check against the backend contract.
+    backend : str
+        Backend name, either postgres or sqlite.
+
+    Raises
+    ------
+    ValueError
+        Backend declarations enable edges outside the accepted contract.
+    """
     expected = {f"diesel/{backend}", f"diesel-async?/{backend}"}
     if set(features[backend]) != expected:
         raise ValueError(
@@ -39,8 +68,19 @@ def validate_backend_features(features: dict, backend: str) -> None:
         )
 
 
-def validate_package(package: dict) -> None:
-    """Check the package-wide MSRV and independent backend feature contracts."""
+def validate_package(package: dict[str, Any]) -> None:
+    """Check the package-wide MSRV and independent backend feature contracts.
+
+    Parameters
+    ----------
+    package : dict[str, Any]
+        Parsed root Cargo manifest with package, dependency and feature tables.
+
+    Raises
+    ------
+    ValueError
+        The package MSRV, defaults or optional backend activation has changed.
+    """
     if package["package"]["rust-version"] != "1.88":
         raise ValueError("Cargo.toml: package-wide Rust 1.88 contract changed")
     features = package["features"]
@@ -53,45 +93,113 @@ def validate_package(package: dict) -> None:
 
 
 def validate_msrv_documents(root: Path) -> None:
-    """Require the maintained guides to state the checked package MSRV."""
+    """Require the maintained guides to state the checked package MSRV.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root containing the maintained documents and Cargo metadata.
+
+    Raises
+    ------
+    ValueError
+        A maintained guide no longer states the package MSRV.
+    OSError
+        Required repository files cannot be read or written.
+    """
     for name in ("README.md", "docs/users-guide.md", "docs/v0-4-0-migration-guide.md"):
         if "Rust 1.88" not in (root / name).read_text():
             raise ValueError(f"{name}: Rust 1.88 MSRV guarantee is missing")
 
 
-def require_language(example, allowed: tuple[str, ...], reason: str) -> None:
-    """Keep supported fence languages explicit for each semantic disposition."""
-    if example.language not in allowed:
-        raise example.fail(reason)
+def validate_example(
+    root: Path,
+    package: dict[str, Any],
+    example: Example,
+    resolve_make_target: Callable[[str], None],
+) -> None:
+    """Dispatch one example to its explicitly registered semantic contract.
 
+    Parameters
+    ----------
+    root : Path
+        Repository root containing the maintained documents and Cargo metadata.
+    package : dict[str, Any]
+        Parsed root Cargo manifest with package, dependency and feature tables.
+    example : Example
+        Parsed maintained example retaining its body and source location.
+    resolve_make_target : Callable[[str], None]
+        Explicit adapter invoked once per documented Make target.
 
-def validate_example(root: Path, package: dict, example) -> None:
-    """Dispatch one example to its explicitly registered semantic contract."""
+    Raises
+    ------
+    ValueError
+        The example violates its semantic contract or command resolution fails.
+    """
     if example.identifier in registry.RUST:
         require_language(
             example, ("rust", "rust,no_run"), "expected a compiled Rust example"
         )
         return
     if example.identifier in registry.COMMANDS:
-        validate_commands(root, example)
+        validate_commands(root, example, resolve_make_target)
         return
     validate_manifest(package, example)
 
 
-def validate(root: Path) -> dict:
-    """Require every fence to have a known, tested semantic disposition."""
+def validate(
+    root: Path,
+    resolve_make_target: Callable[[str], None],
+) -> dict[str, Example]:
+    """Validate maintained documents and resolve their allowlisted command targets.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root containing the maintained documents and Cargo metadata.
+    resolve_make_target : Callable[[str], None]
+        Explicit adapter invoked once per documented Make target.
+
+    Returns
+    -------
+    dict[str, Example]
+        Validated maintained examples, after resolving their command targets.
+
+    Raises
+    ------
+    ValueError
+        Inventory, package, example or injected command-target validation fails.
+    OSError
+        Required repository files cannot be read or written.
+    """
     examples = load(root)
     validate_inventory(examples)
     package = tomllib.loads((root / "Cargo.toml").read_text())
     validate_package(package)
     validate_msrv_documents(root)
     for example in examples.values():
-        validate_example(root, package, example)
+        validate_example(root, package, example, resolve_make_target)
     return examples
 
 
-def parsed_commands(example) -> list[list[str]]:
-    """Parse command words without invoking any extracted shell content."""
+def parsed_commands(example: Example) -> list[list[str]]:
+    """Parse command words without invoking any extracted shell content.
+
+    Parameters
+    ----------
+    example : Example
+        Parsed maintained example retaining its body and source location.
+
+    Returns
+    -------
+    list[list[str]]
+        Parsed command words that have not been executed.
+
+    Raises
+    ------
+    ValueError
+        The fence language or shell word syntax is invalid.
+    """
     require_language(example, ("bash",), "expected bash command list")
     try:
         return [shlex.split(line) for line in example.body.splitlines() if line.strip()]
@@ -99,142 +207,133 @@ def parsed_commands(example) -> list[list[str]]:
         raise example.fail(f"malformed documented command: {error}") from error
 
 
-def validate_make_command(root: Path, example, target: str) -> None:
-    """Ask Make to resolve an allowlisted target without running its recipes."""
+def validate_make_command(
+    example: Example,
+    target: str,
+    resolve_make_target: Callable[[str], None],
+) -> None:
+    """Resolve an allowlisted target through the explicit process adapter.
+
+    Parameters
+    ----------
+    example : Example
+        Parsed maintained example retaining its body and source location.
+    target : str
+        Allowlisted Make target to resolve.
+    resolve_make_target : Callable[[str], None]
+        Explicit adapter invoked once per documented Make target.
+
+    Raises
+    ------
+    ValueError
+        The injected resolver raises a launch or exit failure with its cause retained.
+    """
     try:
-        subprocess.run(
-            ["make", "--dry-run", target],
-            cwd=root,
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
-    except subprocess.CalledProcessError as error:
+        resolve_make_target(target)
+    except (OSError, subprocess.CalledProcessError) as error:
         raise example.fail(f"documented Make target {target} is unavailable") from error
 
 
-def validate_command_target(root: Path, example, command: list[str]) -> None:
-    """Check the maintained executable or Make target owning an allowed command."""
+def validate_command_target(
+    root: Path,
+    example: Example,
+    command: list[str],
+    resolve_make_target: Callable[[str], None],
+) -> None:
+    """Check the maintained executable or Make target owning an allowed command.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root containing the maintained documents and Cargo metadata.
+    example : Example
+        Parsed maintained example retaining its body and source location.
+    command : list[str]
+        Already allowlisted command words without shell evaluation.
+    resolve_make_target : Callable[[str], None]
+        Explicit adapter invoked once per documented Make target.
+
+    Raises
+    ------
+    ValueError
+        The example program is absent or injected target resolution fails.
+    """
     if command[0] == "cargo":
         if not (root / "examples" / (command[-1] + ".rs")).is_file():
             raise example.fail("documented example target does not exist")
         return
-    validate_make_command(root, example, command[-1])
+    validate_make_command(example, command[-1], resolve_make_target)
 
 
-def validate_commands(root: Path, example) -> None:
-    """Parse commands into an allowlisted invocation and inspect owning fixtures."""
+def validate_commands(
+    root: Path,
+    example: Example,
+    resolve_make_target: Callable[[str], None],
+) -> None:
+    """Parse commands into an allowlisted invocation and inspect owning fixtures.
+
+    Parameters
+    ----------
+    root : Path
+        Repository root containing the maintained documents and Cargo metadata.
+    example : Example
+        Parsed maintained example retaining its body and source location.
+    resolve_make_target : Callable[[str], None]
+        Explicit adapter invoked once per documented Make target.
+
+    Raises
+    ------
+    ValueError
+        Words differ from the allowlist or a command target cannot be resolved.
+    """
     commands = parsed_commands(example)
     if commands != registry.COMMANDS[example.identifier]:
         raise example.fail("command differs from its controlled execution disposition")
     for command in commands:
-        validate_command_target(root, example, command)
+        validate_command_target(root, example, command, resolve_make_target)
 
 
-def parsed_dependencies(example) -> dict:
-    """Load a TOML dependency table and retain the documented error location."""
-    require_language(example, ("toml",), "expected TOML dependency declaration")
-    try:
-        manifest = tomllib.loads(example.body)
-    except tomllib.TOMLDecodeError as error:
-        raise example.fail(f"malformed TOML: {error}") from error
-    dependencies = manifest.get("dependencies")
-    if not isinstance(dependencies, dict):
-        raise example.fail("dependency declarations must form a TOML table")
-    return dependencies
+def run_make_target(root: Path, target: str) -> None:
+    """Resolve a Make target at the command-line composition boundary.
 
+    Parameters
+    ----------
+    root : Path
+        Repository root containing the maintained documents and Cargo metadata.
+    target : str
+        Allowlisted Make target to resolve.
 
-def validate_quickstart_dependencies(dependencies: dict, example) -> None:
-    """Keep the quickstart's direct Diesel dependency aligned with its examples."""
-    if example.identifier != "readme-dependency":
-        return
-    expected = {"version": "2.4", "default-features": False, "features": ["postgres"]}
-    if dependencies.get("diesel", {}) != expected:
-        raise example.fail("quickstart must declare Diesel 2.4 PostgreSQL directly")
-
-
-def live_dependency_matches(package: dict, identifier: str, dependency: dict) -> bool:
-    """Check a live declaration against the candidate and selected backend."""
-    features, defaults = registry.MANIFESTS[identifier]
-    version = package["package"]["version"]
-    allowed = {"=" + version} if "-" in version else {"0.4", version, "=" + version}
-    if dependency["version"] not in allowed:
-        return False
-    if set(dependency.get("features", [])) != set(features):
-        return False
-    if dependency.get("default-features", True) != defaults:
-        return False
-    return set(features).issubset(package["features"])
-
-
-def dependency_matches(package: dict, identifier: str, dependency: dict) -> bool:
-    """Apply the historical or current dependency contract to a declaration."""
-    if identifier in registry.HISTORICAL:
-        return dependency["version"] == "0.3" and set(
-            dependency.get("features", [])
-        ) == set(registry.HISTORICAL[identifier])
-    return live_dependency_matches(package, identifier, dependency)
-
-
-def validate_manifest(package: dict, example) -> None:
-    """Compare parsed dependency declarations with their historical or live role."""
-    dependencies = parsed_dependencies(example)
-    validate_quickstart_dependencies(dependencies, example)
-    try:
-        valid = dependency_matches(
-            package, example.identifier, dependencies["diesel-cte-ext"]
-        )
-    except (KeyError, AttributeError, TypeError) as error:
-        raise example.fail("missing or malformed dependency declaration") from error
-    if not valid:
-        raise example.fail(
-            "dependency version, backend, defaults or async migration contract changed"
-        )
-
-
-def prepare(root: Path, examples: dict) -> None:
-    """Generate Cargo inputs from document bodies, never copied source fixtures."""
-    output = root / "target/documentation-contracts"
-    (output / "src").mkdir(parents=True, exist_ok=True)
-    root_package = tomllib.loads((root / "Cargo.toml").read_text())
-    pgtestkit = root_package["dev-dependencies"]["pgtestkit"]["version"]
-    candidate_version = root_package["package"]["version"]
-    manifest = f'''[package]
-name = "documentation-contracts"
-version = "0.0.0"
-edition = "2024"
-publish = false
-[workspace]
-resolver = "2"
-[dependencies]
-diesel-cte-ext = {{ path = {str(root)!r}, version = "={candidate_version}", features = ["async"] }}
-diesel = {{ version = "2.4", features = ["sqlite", "postgres"] }}
-diesel-async = {{ version = "0.10", features = ["postgres", "tokio"] }}
-tokio = {{ version = "1", features = ["rt-multi-thread"] }}
-pgtestkit = {{ version = "{pgtestkit}", features = ["diesel-support"] }}
-[profile.dev]
-debug = 0
-incremental = false
-'''
-    (output / "Cargo.toml").write_text(manifest)
-    lock = output / "Cargo.lock"
-    lock.write_text((root / "Cargo.lock").read_text())
-    for identifier in registry.MANIFESTS:
-        consumer = output / "consumers" / identifier
-        (consumer / "src").mkdir(parents=True, exist_ok=True)
-        content = f'[package]\nname = "{identifier}"\nversion = "0.0.0"\nedition = "2024"\nrust-version = "1.88"\n[workspace]\nresolver = "2"\n'
-        content += examples[identifier].body
-        content += f"\n[patch.crates-io]\ndiesel-cte-ext = {{ path = {str(root)!r} }}\n"
-        (consumer / "Cargo.toml").write_text(content)
-        (consumer / "Cargo.lock").write_text((root / "Cargo.lock").read_text())
-        (consumer / "src/main.rs").write_text(
-            "//! Resolve the dependency declaration from maintained documentation.\nfn main() {}\n"
-        )
-    modules = [rust.module(examples[key]) for key in sorted(registry.RUST)]
-    (output / "src/lib.rs").write_text(rust.PREAMBLE + "\n".join(modules) + "}\n")
+    Raises
+    ------
+    OSError
+        Make cannot be launched.
+    subprocess.CalledProcessError
+        Make refuses the target or reports another resolution failure.
+    """
+    subprocess.run(
+        ["make", "--dry-run", target],
+        cwd=root,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
 
 
 def main() -> None:
-    """Validate the repository and optionally prepare compilation inputs."""
+    """Validate the repository and optionally prepare compilation inputs.
+
+    Notes
+    -----
+    The command-line edge supplies the real Make resolver. For example,
+    ``--root . --prepare`` validates the current repository and writes its
+    warm-up workspaces beneath ``target/documentation-contracts``.
+
+    Raises
+    ------
+    ValueError
+        A maintained contract or command-target resolution fails.
+    OSError
+        Repository inputs cannot be read or generated outputs cannot be written.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parents[1]
@@ -243,7 +342,7 @@ def main() -> None:
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--locations", action="store_true")
     args = parser.parse_args()
-    examples = validate(args.root)
+    examples = validate(args.root, partial(run_make_target, args.root))
     if args.prepare:
         prepare(args.root, examples)
     if args.locations:

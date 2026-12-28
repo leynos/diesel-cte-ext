@@ -6,96 +6,46 @@ its identity. Lading consumes ``digests`` before it uploads any bytes.
 """
 
 import argparse
-import hashlib
 import json
-from pathlib import Path
 import re
 import shutil
 import sys
 import tarfile
 import tomllib
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from functools import partial
+from pathlib import Path
+from urllib.request import urlopen
 
-NAME = "diesel-cte-ext"
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?")
-LIMIT = 32 * 1024 * 1024
-
-
-def require(condition: bool, reason: str) -> None:
-    """Reject a failed release invariant with an actionable diagnostic."""
-    if not condition:
-        raise ValueError(reason)
-
-
-def digest(path: Path) -> str:
-    """Hash archive bytes, as in ``digest(Path('crate.crate'))``."""
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
-
-
-def read_candidate(path: Path) -> dict:
-    """Read and validate a candidate record before using its paths or identity."""
-    value = json.loads(path.read_text())
-    require(isinstance(value, dict), "candidate must be an object")
-    require(
-        set(value) == {"commit", "tag", "name", "version", "sha256"},
-        "candidate has missing or unknown fields",
-    )
-    require(
-        all(isinstance(v, str) for v in value.values()),
-        "candidate fields must be strings",
-    )
-    require(value["name"] == NAME, "candidate names another crate")
-    require(bool(VERSION.fullmatch(value["version"])), "invalid candidate version")
-    require(
-        bool(re.fullmatch(r"[0-9a-f]{40}", value["commit"])), "invalid candidate commit"
-    )
-    require(
-        bool(re.fullmatch(r"[0-9a-f]{64}", value["sha256"])), "invalid candidate digest"
-    )
-    require(
-        value["tag"] in ("", "v" + value["version"]),
-        "tag does not match candidate version",
-    )
-    return value
-
-
-def filename(candidate: dict) -> str:
-    """Return the validated candidate's Cargo archive filename."""
-    return f"{NAME}-{candidate['version']}.crate"
-
-
-def inspect_archive(path: Path, version: str, commit: str) -> None:
-    """Require Cargo's normalized manifest and VCS identity inside the archive."""
-    prefix = f"{NAME}-{version}/"
-    with tarfile.open(path, "r:gz") as archive:
-
-        def read(name: str) -> bytes:
-            """Read a bounded regular archive member without extracting paths."""
-            member = archive.getmember(prefix + name)
-            require(
-                member.isfile() and member.size <= LIMIT,
-                f"invalid archive member {name}",
-            )
-            stream = archive.extractfile(member)
-            require(stream is not None, f"missing archive member {name}")
-            return stream.read(LIMIT + 1)
-
-        manifest = tomllib.loads(read("Cargo.toml").decode())["package"]
-        vcs = json.loads(read(".cargo_vcs_info.json"))["git"]
-        require(
-            manifest["name"] == NAME and manifest["version"] == version,
-            "archive package identity differs from manifest",
-        )
-        require(
-            vcs["sha1"] == commit and not vcs.get("dirty", False),
-            "archive must identify the clean candidate commit",
-        )
+from release_artifact import (
+    VERSION,
+    digest,
+    filename,
+    inspect_archive,
+    read_candidate,
+    require,
+)
+from release_registry import (
+    NAME,
+    Opener,
+    publication_action,
+    registry_checksum,
+    verify,
+)
 
 
 def record(args: argparse.Namespace) -> None:
-    """Retain the archive beside its record after checking package and tag."""
+    """Retain the archive beside its record after checking package and tag.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Manifest and source package paths, target record path, commit and tag.
+
+    Raises
+    ------
+    ValueError, OSError, tarfile.TarError
+        The manifest or archive is invalid, or retention failed.
+    """
     package = tomllib.loads(Path("Cargo.toml").read_text())["package"]
     version = package["version"]
     require(
@@ -104,9 +54,13 @@ def record(args: argparse.Namespace) -> None:
     )
     require(args.tag in ("", "v" + version), "release tag differs from package version")
     require(bool(re.fullmatch(r"[0-9a-f]{40}", args.commit)), "invalid commit")
-    candidate = dict(
-        name=NAME, version=version, commit=args.commit, tag=args.tag, sha256=""
-    )
+    candidate = {
+        "name": NAME,
+        "version": version,
+        "commit": args.commit,
+        "tag": args.tag,
+        "sha256": "",
+    }
     source = args.package_directory / filename(candidate)
     inspect_archive(source, version, args.commit)
     candidate["sha256"] = digest(source)
@@ -115,67 +69,21 @@ def record(args: argparse.Namespace) -> None:
     args.candidate.write_text(json.dumps(candidate, indent=2) + "\n")
 
 
-def registry_checksum(candidate: dict, opener=urlopen) -> str | None:
-    """Read crates.io metadata. Only a genuine 404 means unpublished."""
-    request = Request(
-        f"https://crates.io/api/v1/crates/{NAME}/{candidate['version']}",
-        headers={"User-Agent": "diesel-cte-ext-release/1"},
-    )
-    try:
-        with opener(request, timeout=30) as response:
-            data = response.read(LIMIT + 1)
-    except HTTPError as error:
-        if error.code == 404:
-            return None
-        raise
-    require(len(data) <= LIMIT, "registry response exceeds limit")
-    metadata = json.loads(data)["version"]
-    require(
-        metadata.get("crate") == NAME
-        and metadata["num"] == candidate["version"]
-        and metadata["yanked"] is False,
-        "registry version differs or is yanked",
-    )
-    checksum = metadata["checksum"]
-    require(
-        isinstance(checksum, str) and bool(re.fullmatch(r"[0-9a-f]{64}", checksum)),
-        "invalid registry checksum",
-    )
-    return checksum
+def rehearsal(candidate: dict[str, str], report: str) -> None:
+    """Reject missing, duplicate, or unverified Lading archive outcomes.
 
+    Parameters
+    ----------
+    candidate : dict[str, str]
+        Expected package version for the archive summary.
+    report : str
+        Captured Lading archive summary.
 
-def publication_action(candidate: dict, checksum: str | None) -> str:
-    """Choose safe recovery. A tagged conflicting release always fails."""
-    if checksum is None:
-        return "publish"
-    require(
-        not candidate["tag"] or checksum == candidate["sha256"],
-        "version already published with different bytes; never overwrite it",
-    )
-    return "skip"
-
-
-def verify(candidate: dict, opener=urlopen) -> None:
-    """Verify registry metadata and the public download against qualified bytes."""
-    require(
-        registry_checksum(candidate, opener) == candidate["sha256"],
-        "registry checksum does not match candidate",
-    )
-    request = Request(
-        f"https://static.crates.io/crates/{NAME}/{filename(candidate)}",
-        headers={"User-Agent": "diesel-cte-ext-release/1"},
-    )
-    with opener(request, timeout=30) as response:
-        archive = response.read(LIMIT + 1)
-    require(len(archive) <= LIMIT, "registry archive exceeds limit")
-    require(
-        hashlib.sha256(archive).hexdigest() == candidate["sha256"],
-        "published archive differs from qualified candidate",
-    )
-
-
-def rehearsal(candidate: dict, report: str) -> None:
-    """Reject missing, duplicate, or unverified Lading archive outcomes."""
+    Raises
+    ------
+    ValueError
+        The archive summary is missing, repeated, or does not verify the candidate.
+    """
     lines = report.splitlines()
     headers = [
         i for i, line in enumerate(lines) if line.startswith("Archive checks against ")
@@ -198,24 +106,48 @@ def rehearsal(candidate: dict, report: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Describe the commands and paths accepted by the release interface."""
+    """Describe the commands and paths accepted by the release interface.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        Parser with command-specific required arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "command",
-        choices=["record", "check", "digests", "survey", "verify", "check-rehearsal"],
-    )
-    parser.add_argument("--candidate", required=True, type=Path)
-    parser.add_argument("--package-directory", type=Path)
-    parser.add_argument("--commit")
-    parser.add_argument("--tag", default="")
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--github-output", type=Path)
-    parser.add_argument("--report", type=Path)
+    commands = parser.add_subparsers(dest="command", required=True)
+    required = {
+        "record": ("package-directory", "commit"),
+        "check": ("package-directory", "commit"),
+        "digests": ("output",),
+        "survey": ("github-output",),
+        "verify": ("commit",),
+        "check-rehearsal": ("report",),
+    }
+    for name, options in required.items():
+        command = commands.add_parser(name)
+        command.add_argument("--candidate", required=True, type=Path)
+        command.add_argument("--tag", default="")
+        for option in options:
+            kind = str if option == "commit" else Path
+            command.add_argument("--" + option, required=True, type=kind)
     return parser
 
 
-def check_candidate(args: argparse.Namespace, candidate: dict) -> None:
-    """Compare a freshly packaged archive with the retained candidate."""
+def check_candidate(args: argparse.Namespace, candidate: dict[str, str]) -> None:
+    """Compare a freshly packaged archive with the retained candidate.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Package directory plus the expected source commit and release tag.
+    candidate : dict[str, str]
+        Retained identity to compare with the newly packaged archive.
+
+    Raises
+    ------
+    ValueError, OSError, tarfile.TarError
+        Repackaged identity or bytes differ, or the archive cannot be read.
+    """
     require(
         candidate["commit"] == args.commit and candidate["tag"] == args.tag,
         "candidate commit or tag differs from this run",
@@ -227,20 +159,88 @@ def check_candidate(args: argparse.Namespace, candidate: dict) -> None:
     )
 
 
-def write_digests(args: argparse.Namespace, candidate: dict) -> None:
-    """Write the candidate digest in Lading's expected archive format."""
+def write_digests(args: argparse.Namespace, candidate: dict[str, str]) -> None:
+    """Write the candidate digest in Lading's expected archive format.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Destination output path for the Lading digest list.
+    candidate : dict[str, str]
+        Qualified SHA-256 and package identity to render.
+
+    Raises
+    ------
+    OSError
+        The digest output file cannot be written.
+    """
     args.output.write_text(f"{candidate['sha256']}  {filename(candidate)}\n")
 
 
-def write_survey(args: argparse.Namespace, candidate: dict) -> None:
-    """Record the registry publication decision in the workflow output file."""
-    action = publication_action(candidate, registry_checksum(candidate))
-    with args.github_output.open("a") as output:
-        output.write(f"action={action}\nversion={candidate['version']}\n")
+def write_action(path: Path, action: str, version: str) -> None:
+    """Append a publication decision to the GitHub output file.
+
+    Parameters
+    ----------
+    path : Path
+        Existing output file whose other job outputs must be preserved.
+    action : str
+        Publication decision produced by the registry policy.
+    version : str
+        Validated package version for downstream jobs.
+
+    Raises
+    ------
+    OSError
+        The workflow output could not be appended.
+    """
+    with path.open("a") as output:
+        output.write(f"action={action}\nversion={version}\n")
 
 
-def verify_candidate(args: argparse.Namespace, candidate: dict) -> None:
-    """Check retained archive identity before verifying the public registry."""
+def write_survey(
+    args: argparse.Namespace, candidate: dict[str, str], *, opener: Opener = urlopen
+) -> None:
+    """Record the registry publication decision in the workflow output file.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        GitHub output file to append the release decision to.
+    candidate : dict[str, str]
+        Tagged package identity to look up in the public registry.
+    opener : Opener
+        HTTP adapter used to query registry metadata without credentials.
+
+    Raises
+    ------
+    ValueError, OSError
+        Registry state is invalid or conflicting, or an HTTP or output operation failed.
+    """
+    checksum = registry_checksum(candidate, opener)
+    action = publication_action(candidate, checksum)
+    write_action(args.github_output, action, candidate["version"])
+
+
+def verify_candidate(
+    args: argparse.Namespace, candidate: dict[str, str], *, opener: Opener = urlopen
+) -> None:
+    """Check retained archive identity before verifying the public registry.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Retained record path plus the expected source commit and tag.
+    candidate : dict[str, str]
+        Qualified identity whose retained archive and public bytes must agree.
+    opener : Opener
+        HTTP adapter used for registry metadata and published archive bytes.
+
+    Raises
+    ------
+    ValueError, OSError, tarfile.TarError
+        Identity or bytes differ, or an archive or registry read failed.
+    """
     require(
         candidate["commit"] == args.commit and candidate["tag"] == args.tag,
         "verification identity differs from this run",
@@ -250,34 +250,78 @@ def verify_candidate(args: argparse.Namespace, candidate: dict) -> None:
         digest(path) == candidate["sha256"], "retained archive differs from candidate"
     )
     inspect_archive(path, candidate["version"], args.commit)
-    verify(candidate)
+    verify(candidate, opener)
 
 
-def check_rehearsal(args: argparse.Namespace, candidate: dict) -> None:
-    """Validate the Lading report read from the supplied file."""
+def check_rehearsal(args: argparse.Namespace, candidate: dict[str, str]) -> None:
+    """Validate the Lading report read from the supplied file.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Path to the captured Lading rehearsal report.
+    candidate : dict[str, str]
+        Package identity requiring exactly one verified archive outcome.
+
+    Raises
+    ------
+    ValueError, OSError
+        The report cannot be read or fails to verify the candidate.
+    """
     rehearsal(candidate, args.report.read_text())
 
 
-def execute(args: argparse.Namespace) -> None:
-    """Dispatch a parsed command after reading its validated candidate."""
+def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
+    """Dispatch a parsed command after reading its validated candidate.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed command name and the paths required by that command.
+    opener : Opener
+        Registry transport forwarded only to network commands.
+
+    Raises
+    ------
+    ValueError, OSError, KeyError, TypeError, tarfile.TarError
+        Candidate decoding or command execution failed.
+    """
     if args.command == "record":
         record(args)
         return
     handlers = {
         "check": check_candidate,
         "digests": write_digests,
-        "survey": write_survey,
-        "verify": verify_candidate,
+        "survey": partial(write_survey, opener=opener),
+        "verify": partial(verify_candidate, opener=opener),
         "check-rehearsal": check_rehearsal,
     }
     handlers[args.command](args, read_candidate(args.candidate))
 
 
-def main(argv=None) -> int:
-    """Execute a release command and return a nonzero result on refusal."""
+def main(argv: list[str] | None = None, *, opener: Opener = urlopen) -> int:
+    """Execute a release command and return a nonzero result on refusal.
+
+    Parameters
+    ----------
+    argv : list[str] | None
+        Command arguments, or None to read the process arguments.
+    opener : Opener
+        Injectable registry transport supplied at the command boundary.
+
+    Returns
+    -------
+    int
+        Zero on success, one on candidate refusal.
+
+    Raises
+    ------
+    SystemExit
+        Required arguments are absent or command syntax is invalid.
+    """
     args = build_parser().parse_args(argv)
     try:
-        execute(args)
+        execute(args, opener=opener)
     except (ValueError, OSError, KeyError, TypeError, tarfile.TarError) as error:
         print(f"release candidate refused: {error}", file=sys.stderr)
         return 1

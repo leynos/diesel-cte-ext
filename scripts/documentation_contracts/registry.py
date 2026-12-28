@@ -1,12 +1,12 @@
 """Explicit semantic dispositions for every maintained documentation example."""
 
 # Historical manifests describe the old release and must retain that meaning.
-HISTORICAL = {
+HISTORICAL: dict[str, list[str]] = {
     "migration-before-async": ["postgres"],
     "migration-before-feature": ["postgres", "diesel-async"],
     "migration-before-backend": [],
 }
-MANIFESTS = {
+MANIFESTS: dict[str, tuple[list[str], bool]] = {
     "readme-dependency": (["postgres"], False),
     "guide-postgres": (["postgres"], False),
     "guide-sqlite": (["sqlite"], False),
@@ -17,7 +17,7 @@ MANIFESTS = {
 # Cargo example commands execute their maintained in-memory SQLite programs.
 # Make commands resolve the real targets under --dry-run here. Their execution
 # belongs to the normal sequential repository gates, avoiding recursive tests.
-COMMANDS = {
+COMMANDS: dict[str, list[list[str]]] = {
     "readme-examples": [
         ["cargo", "run", "--example", "sqlite_fibonacci"],
         ["cargo", "run", "--example", "sqlite_directory"],
@@ -28,7 +28,7 @@ COMMANDS = {
 # Fragment construction examples intentionally omit a termination predicate.
 # Their drivers compile the exact body and compare complete rendered SQL, while
 # bounded recursive examples execute against SQLite and PostgreSQL.
-RUST = {
+RUST: set[str] = {
     "readme-series",
     "readme-graph",
     "readme-fragments",

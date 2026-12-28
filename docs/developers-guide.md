@@ -802,7 +802,9 @@ they are not on `PATH`.
 
 Run `make test-documentation-contracts` to check the README, users' guide and
 migration guide. The normal `make test` gate includes it. The PostgreSQL CI job
-runs it outside coverage on the same host as the embedded database tests.
+runs it outside coverage on the same host as the embedded database tests. Set
+`BUILD_JOBS=-j1` to limit Cargo concurrency during documentation builds,
+consumer checks, generated tests and example runs.
 
 Place a unique marker such as `<!-- tested-example: guide-names -->` before
 each top-level backtick fence. Register the identifier in
@@ -814,7 +816,13 @@ example is removed fail the gate.
 The loader reads the maintained Markdown on each run. Historical TOML preserves
 the old feature selections for comparison. Current declarations must select the
 documented backend and async settings. Bash examples map to fixed invocations.
-The gate never evaluates Markdown as shell input.
+The gate never evaluates Markdown as shell input. In
+`scripts/test_documentation_contracts.py`, pass a target resolver to
+`validate(root, resolve_make_target)`. Only the command-line adapter supplies
+the real Make dry run. Within `scripts/documentation_contracts`, keep
+dependency checks in `manifests.py` and workspace creation in `generation.py`.
+Generation resolves the repository root before writing paths into nested
+manifests.
 
 The preparation target generates a consumer under
 `target/documentation-contracts`, fetches dependencies and warms the test
@@ -835,7 +843,9 @@ They preserve inherited `RUSTFLAGS`, assigning an empty value when absent to
 use the platform linker without adding development flags. Lading runs from a
 locked Python 3.14 environment. The explicit `uv sync --locked` step can fetch
 its pinned Git dependency on a clean runner before authentication. Only the
-publication job invokes the installed tool with `--live`. Keep the single-crate
-identity and registry decisions in `scripts/release/release_candidate.py`. The
-Make targets own Cargo and Lading invocation, and the tag workflow owns
-credential exchange and job ordering.
+publication job invokes the installed tool with `--live`. Under
+`scripts/release`, `release_candidate.py` composes the command-line operations.
+Keep archive and identity validation in `release_artifact.py` and registry
+queries and recovery decisions in `release_registry.py`. The Make targets own
+Cargo and Lading invocation, and the tag workflow owns credential exchange and
+job ordering.

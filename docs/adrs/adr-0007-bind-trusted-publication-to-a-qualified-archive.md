@@ -20,9 +20,8 @@ uploaded the crate before reporting failure.
 
 A reusable publisher would give callers a route to the job that requests an
 identity token. A custom uploader could send retained bytes directly, but it
-would require this repository to maintain a registry client. Wireframe's
-[ADR 0019](https://github.com/leynos/wireframe/blob/df2f9681b3e6037fe98efe649f9abf08bbc3009e/docs/adrs/adr-0019-publish-the-workspace-through-trusted-publishing.md)
-describes the alternative adopted here.
+would require this repository to maintain a registry client. Wireframe's ADR
+0019 describes the alternative adopted here.[^1]
 
 ## Decision outcome
 
@@ -50,3 +49,6 @@ repair a bad upload.
 
 The [release procedure](../releasing-crates.md) describes the local rehearsal,
 workflow contracts, owner settings and recovery checks.
+
+[^1]: Wireframe
+      [ADR 0019](https://github.com/leynos/wireframe/blob/df2f9681b3e6037fe98efe649f9abf08bbc3009e/docs/adrs/adr-0019-publish-the-workspace-through-trusted-publishing.md).
