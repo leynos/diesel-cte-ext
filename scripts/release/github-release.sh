@@ -20,21 +20,24 @@ if [[ $tag == *-* ]]; then
     prerelease=(--prerelease)
 fi
 
-if state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>&1); then
-    if [[ $state == false ]]; then
-        echo "github release: $tag is already public"
-        exit 0
-    fi
-    if [[ $state != true ]]; then
-        echo "Unexpected release state for $tag" >&2
-        exit 1
-    fi
-else
-    status=$?
-    if [[ $state != "release not found" ]]; then
-        printf '%s\n' "$state" >&2
-        exit "$status"
-    fi
+# A failed tag lookup can look like absence. Require every page, including
+# drafts visible to the release writer, before deciding whether to create.
+pages=$(gh api 'repos/{owner}/{repo}/releases?per_page=100' --paginate --slurp)
+state=$(jq -er --arg tag "$tag" '
+    if type == "array" and length > 0 and all(.[]; type == "array")
+        and all(.[][]; (.tag_name | type) == "string" and (.draft | type) == "boolean")
+    then [.[][] | select(.tag_name == $tag) | .draft]
+    else error("Unexpected release state") end
+    | if . == [] then "absent"
+      elif . == [false] then "public"
+      elif . == [true] then "draft"
+      else error("Unexpected release state") end
+' <<< "$pages")
+if [[ $state == public ]]; then
+    echo "github release: $tag is already public"
+    exit 0
+fi
+if [[ $state == absent ]]; then
     notes=(--generate-notes)
     if [[ -f "docs/releases/$tag.md" ]]; then
         notes=(--notes-file "docs/releases/$tag.md")

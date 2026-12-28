@@ -814,15 +814,16 @@ Unsupported fences, unknown identifiers and entries left behind after an
 example is removed fail the gate.
 
 The loader in `scripts/documentation_contracts/loader.py` reads the maintained
-Markdown on each run. Historical TOML preserves the old feature selections for
-comparison. Current declarations must select the documented backend and async
-settings. Bash examples map to fixed invocations. The gate never evaluates
-Markdown as shell input. In `scripts/test_documentation_contracts.py`, pass a
-target resolver to `validate(root, resolve_make_target)`. Only the command-line
-adapter supplies the real Make dry run. Within
-`scripts/documentation_contracts`, keep dependency checks in `manifests.py` and
-workspace creation in `generation.py`. Generation resolves the repository root
-before writing paths into nested manifests.
+Markdown as UTF-8 on each run. Historical TOML preserves the old feature
+selections for comparison. Current declarations must select the documented
+backend and async settings. Bash examples map to fixed invocations. The gate
+never evaluates Markdown as shell input. In
+`scripts/test_documentation_contracts.py`, pass a target resolver to
+`validate(root, resolve_make_target)`. Only the command-line adapter supplies
+the real Make dry run. Within `scripts/documentation_contracts`, keep package
+and dependency checks in `manifests.py` and workspace creation in
+`generation.py`. Generation resolves the repository root before writing paths
+into nested manifests.
 
 The preparation target generates a consumer under
 `target/documentation-contracts`, fetches dependencies and warms the test
@@ -838,6 +839,16 @@ demonstrates the failure.
 
 Follow the [release procedure](releasing-crates.md) and
 [ADR 0007](adrs/adr-0007-bind-trusted-publication-to-a-qualified-archive.md).
+The reusable rehearsal in `release-package.yml` runs `make publish-check`. The
+protected publication job in `release.yml` runs `make publish-crates`. Both
+invoke Lading, which reads the repository's `lading.toml` configuration.
+`publish.order` lists the single crate, `diesel-cte-ext`.
+`publish.strip_patches = "per-crate"` removes workspace patches for each crate
+during staging. `publish.stage_exclude` omits build output in `target` and the
+tool environment in `tools/lading/.venv` from the staged copy.
+`preflight.unit_tests_only = true` limits Lading's own test phase to unit tests
+when preflight runs. The separate repository gates still apply.
+
 The release targets use the pinned stable toolchain and its default backend.
 They preserve inherited `RUSTFLAGS`, assigning an empty value when absent to
 use the platform linker without adding development flags. Lading runs from a

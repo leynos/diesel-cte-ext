@@ -350,11 +350,13 @@ def load(root: Path) -> dict[str, Example]:
     ValueError
         Parsing fails or an identifier occurs more than once across the documents.
     OSError
-        Required repository files cannot be read or written.
+        Required repository files cannot be read.
+    UnicodeDecodeError
+        A maintained input is not valid UTF-8.
     """
     examples = {}
     for document in DOCUMENTS:
-        for example in parse((root / document).read_text(), document):
+        for example in parse((root / document).read_text(encoding="utf-8"), document):
             if example.identifier in examples:
                 raise example.fail("duplicate identifier")
             examples[example.identifier] = example

@@ -205,17 +205,18 @@ def test_recovery(candidate: dict[str, str]) -> None:
 
 def test_archive_vcs_and_manifest(tmp_path: Path, candidate: dict[str, str]) -> None:
     """Read archive members and reject a different source commit."""
+    version = candidate["version"]
     path = tmp_path / artifact.filename(candidate)
     with tarfile.open(path, "w:gz") as archive:
         for name, text in [
-            ("Cargo.toml", '[package]\nname="diesel-cte-ext"\nversion="0.4.0-beta1"\n'),
+            ("Cargo.toml", f'[package]\nname="diesel-cte-ext"\nversion="{version}"\n'),
             (
                 ".cargo_vcs_info.json",
                 json.dumps({"git": {"sha1": candidate["commit"]}}),
             ),
         ]:
             content = text.encode()
-            info = tarfile.TarInfo("diesel-cte-ext-0.4.0-beta1/" + name)
+            info = tarfile.TarInfo(f"diesel-cte-ext-{version}/{name}")
             info.size = len(content)
             archive.addfile(info, io.BytesIO(content))
     artifact.inspect_archive(path, candidate["version"], candidate["commit"])

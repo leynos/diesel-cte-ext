@@ -13,7 +13,7 @@ from documentation_contracts.loader import DOCUMENTS
 
 
 def copy_documented_tree(tmp_path: Path, root: Path) -> Path:
-    """Copy maintained inputs into a repository fixture with quoted Unicode paths.
+    """Copy maintained inputs into a repository fixture with portable Unicode paths.
 
     Parameters
     ----------
@@ -32,8 +32,8 @@ def copy_documented_tree(tmp_path: Path, root: Path) -> Path:
     OSError
         A maintained input cannot be read or copied into the temporary tree.
     """
-    # Exercise TOML quoting and non-BMP paths in both generated manifests.
-    tmp_path = tmp_path / """team's "café" 🦀"""
+    # Double quotes belong in the pure renderer tests, not Windows filenames.
+    tmp_path = tmp_path / "team's café 🦀"
     for name in (*DOCUMENTS, "Cargo.toml", "Cargo.lock", "Makefile"):
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)

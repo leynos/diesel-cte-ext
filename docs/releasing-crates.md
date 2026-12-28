@@ -25,6 +25,9 @@ migration examples and prerelease notes. Run the developer gates in order with
 `make test-workflow-contracts`, `make markdownlint` and `make nixie`. Check the
 library with `cargo +1.88 check --lib --locked --all-features`.
 
+See the [Lading settings](developers-guide.md#release-tooling) for staging and
+preflight behaviour.
+
 Use a clean standalone clone at the precise candidate commit. Lading retains
 Git metadata during staging, so a linked worktree's external Git directory can
 change the result. Keep diagnostic files outside the checkout. Run the
@@ -90,6 +93,7 @@ version skips upload and proceeds to verification. An unpublished version can
 resume publication after approval. A yanked version or different checksum
 requires investigation and a new version. Never replace a public release or
 move a tag to repair it. If only the GitHub step failed, check the draft and
-rerun that step to complete the attachments. Only an explicit
-`release not found` result permits draft creation. Resolve other lookup
-failures before retrying. An already public release is left alone.
+rerun that step to complete the attachments. Create a draft only after
+successfully listing all public and draft releases with `gh api` and using `jq`
+to confirm that no tag matches. Resolve lookup failures or duplicate matches
+before retrying. An already public release is left alone.

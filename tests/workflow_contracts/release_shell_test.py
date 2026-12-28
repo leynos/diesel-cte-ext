@@ -16,16 +16,24 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 TAG = "v0.4.0-beta1"
+LOOKUP = "api repos/{owner}/{repo}/releases?per_page=100 --paginate --slurp"
 FAKE = """#!/usr/bin/env bash
 set -eu
 echo "$*" >> "$LOG"
 case "$1 ${2-}" in
-    "release view")
+    "api "*)
         case "$STATE" in
-            absent) echo "release not found" >&2; exit 1 ;;
+            server) echo "HTTP 500" >&2; exit 1 ;;
+            ambiguous) echo "release not found" >&2; exit 4 ;;
+            masked) echo "release not found" >&2; exit 1 ;;
             outage) echo "HTTP 503" >&2; exit 4 ;;
-        esac
-        echo "$STATE" ;;
+            absent) echo '[[{"tag_name":"older","draft":false}]]' ;;
+            duplicate) echo '[[{"tag_name":"v0.4.0-beta1","draft":true},
+                               {"tag_name":"v0.4.0-beta1","draft":false}]]' ;;
+            unknown) echo '[[{"tag_name":"v0.4.0-beta1","draft":"false"}]]' ;;
+            empty) echo '[]' ;;
+            *) printf '[[{"tag_name":"older","draft":false}],[{"tag_name":"v0.4.0-beta1","draft":%s}]]' "$STATE" ;;
+        esac ;;
     "release upload") exit "$FAIL" ;;
     "fetch ")
         cp Cargo.toml "$LOG.manifest"
@@ -96,7 +104,7 @@ def test_complete_draft(tmp_path: Path, state: str, tag: str, fail: int) -> None
     status, calls = _run(
         tmp_path, ["github-release.sh", tag, "assets"], state=state, fail=fail
     )
-    expected = [f"release view {tag} --json isDraft --jq .isDraft"]
+    expected = [LOOKUP]
     if state == "absent":
         flags = (
             f"--notes-file docs/releases/{tag}.md" if tag == TAG else "--generate-notes"
@@ -130,9 +138,7 @@ def test_public_release(tmp_path: Path) -> None:
     """
     status, calls = _run(tmp_path, ["github-release.sh", TAG, "assets"], state="false")
     assert status == 0, "an existing public release should be a successful no-op"
-    assert calls == [f"release view {TAG} --json isDraft --jq .isDraft"], (
-        "public releases must never be edited or overwritten"
-    )
+    assert calls == [LOOKUP], "public releases must never be edited or overwritten"
 
 
 @pytest.mark.parametrize(
@@ -226,7 +232,18 @@ def test_lading_refuses_missing_digests() -> None:
     )
 
 
-@pytest.mark.parametrize(("state", "code"), [("outage", 4), ("unknown", 1)])
+@pytest.mark.parametrize(
+    ("state", "code"),
+    [
+        ("server", 1),
+        ("ambiguous", 4),
+        ("outage", 4),
+        ("masked", 1),
+        ("unknown", 5),
+        ("empty", 5),
+        ("duplicate", 5),
+    ],
+)
 def test_release_lookup_failure(
     tmp_path: Path, state: str, code: int, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -245,8 +262,11 @@ def test_release_lookup_failure(
     """
     status, calls = _run(tmp_path, ["github-release.sh", TAG, "assets"], state=state)
     assert status == code, "an ambiguous lookup must fail closed"
-    assert calls == [f"release view {TAG} --json isDraft --jq .isDraft"], (
-        "a failed lookup must not create or alter a release"
-    )
-    expected = "HTTP 503" if state == "outage" else "Unexpected release state"
+    assert calls == [LOOKUP], "a failed lookup must not create or alter a release"
+    expected = {
+        "outage": "HTTP 503",
+        "server": "HTTP 500",
+        "masked": "release not found",
+        "ambiguous": "release not found",
+    }.get(state, "Unexpected release state")
     assert expected in capfd.readouterr().err, "lookup failures must remain diagnosable"

@@ -24,15 +24,13 @@ sys.path.insert(0, str(ROOT / "scripts/release"))
 import release_artifact as artifact
 import release_registry as registry
 from release_http_fakes import RegistryHTTP, version_metadata
-from release_test_files import ReleaseFiles, command_arguments
+from release_test_files import COMMIT, VERSION, ReleaseFiles, command_arguments
 
 SPEC = importlib.util.spec_from_file_location(
     "release_cli_subject", ROOT / "scripts/release/release_candidate.py"
 )
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
-COMMIT = "a" * 40
-VERSION = "0.4.0-beta1"
 
 
 def archive_file(directory: Path, commit: str = COMMIT, dirty: bool = False) -> Path:

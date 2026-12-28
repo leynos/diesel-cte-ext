@@ -22,7 +22,12 @@ from typing import Any
 from documentation_contracts import registry
 from documentation_contracts.generation import prepare
 from documentation_contracts.loader import Example, load
-from documentation_contracts.manifests import require_language, validate_manifest
+from documentation_contracts.manifests import (
+    require_language,
+    validate_manifest,
+    validate_msrv_documents,
+    validate_package,
+)
 
 
 def validate_inventory(examples: dict[str, Example]) -> None:
@@ -50,72 +55,6 @@ def validate_inventory(examples: dict[str, Example]) -> None:
     missing = expected - set(examples)
     if missing:
         raise ValueError(f"documentation registry mismatch: missing={missing}")
-
-
-def validate_backend_features(features: dict[str, list[str]], backend: str) -> None:
-    """Require the synchronous backend edge and its weak optional async edge.
-
-    Parameters
-    ----------
-    features : dict[str, list[str]]
-        Cargo feature declarations to check against the backend contract.
-    backend : str
-        Backend name, either postgres or sqlite.
-
-    Raises
-    ------
-    ValueError
-        Backend declarations enable edges outside the accepted contract.
-    """
-    expected = {f"diesel/{backend}", f"diesel-async?/{backend}"}
-    if set(features[backend]) != expected:
-        raise ValueError(
-            f"Cargo.toml: {backend} must select only its backend and weak async edge"
-        )
-
-
-def validate_package(package: dict[str, Any]) -> None:
-    """Check the package-wide MSRV and independent backend feature contracts.
-
-    Parameters
-    ----------
-    package : dict[str, Any]
-        Parsed root Cargo manifest with package, dependency and feature tables.
-
-    Raises
-    ------
-    ValueError
-        The package MSRV, defaults or optional backend activation has changed.
-    """
-    if package["package"]["rust-version"] != "1.88":
-        raise ValueError("Cargo.toml: package-wide Rust 1.88 contract changed")
-    features = package["features"]
-    for backend in ("postgres", "sqlite"):
-        validate_backend_features(features, backend)
-    if set(features["default"]) != {"sqlite", "postgres"}:
-        raise ValueError("Cargo.toml: default or async activation contract changed")
-    if "dep:diesel-async" not in features["async"]:
-        raise ValueError("Cargo.toml: default or async activation contract changed")
-
-
-def validate_msrv_documents(root: Path) -> None:
-    """Require the maintained guides to state the checked package MSRV.
-
-    Parameters
-    ----------
-    root : Path
-        Repository root containing the maintained documents and Cargo metadata.
-
-    Raises
-    ------
-    ValueError
-        A maintained guide no longer states the package MSRV.
-    OSError
-        Required repository files cannot be read or written.
-    """
-    for name in ("README.md", "docs/users-guide.md", "docs/v0-4-0-migration-guide.md"):
-        if "Rust 1.88" not in (root / name).read_text():
-            raise ValueError(f"{name}: Rust 1.88 MSRV guarantee is missing")
 
 
 def validate_example(
@@ -176,11 +115,13 @@ def validate(
     ValueError
         Inventory, package, example or injected command-target validation fails.
     OSError
-        Required repository files cannot be read or written.
+        Required repository files cannot be read.
+    UnicodeDecodeError
+        A maintained input is not valid UTF-8.
     """
     examples = load(root)
     validate_inventory(examples)
-    package = tomllib.loads((root / "Cargo.toml").read_text())
+    package = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     validate_package(package)
     validate_msrv_documents(root)
     for example in examples.values():

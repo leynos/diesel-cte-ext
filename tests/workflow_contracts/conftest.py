@@ -5,6 +5,7 @@ identity. Tests may mutate that identity without affecting the next case.
 """
 
 import pytest
+from release_test_files import COMMIT, VERSION
 
 
 @pytest.fixture
@@ -18,8 +19,8 @@ def candidate() -> dict[str, str]:
     """
     return {
         "name": "diesel-cte-ext",
-        "version": "0.4.0-beta1",
-        "tag": "v0.4.0-beta1",
-        "commit": "a" * 40,
+        "version": VERSION,
+        "tag": f"v{VERSION}",
+        "commit": COMMIT,
         "sha256": "b" * 64,
     }

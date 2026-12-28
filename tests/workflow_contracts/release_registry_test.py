@@ -18,8 +18,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/release"))
 import release_artifact as artifact
 import release_registry as registry
-from release_cli_test import COMMIT, VERSION, release
+from release_cli_test import release
 from release_http_fakes import RegistryHTTP, version_metadata
+from release_test_files import COMMIT, VERSION
 
 
 def test_registry_checksum_precedes_archive(candidate: dict[str, str]) -> None:

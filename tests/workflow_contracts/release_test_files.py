@@ -8,6 +8,9 @@ to a temporary candidate and never select the live registry for upload.
 from dataclasses import dataclass
 from pathlib import Path
 
+COMMIT = "a" * 40
+VERSION = "0.4.0-beta1"
+
 
 @dataclass(frozen=True)
 class ReleaseFiles:

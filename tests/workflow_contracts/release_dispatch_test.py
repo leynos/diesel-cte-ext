@@ -18,7 +18,6 @@ import pytest
 import yaml
 from release_cli_test import (
     ROOT,
-    VERSION,
     packaged,
     recorded,
     release,
@@ -28,7 +27,7 @@ __all__ = ["packaged", "recorded"]
 
 import release_artifact as artifact
 import release_registry as registry
-from release_test_files import ReleaseFiles, command_arguments
+from release_test_files import VERSION, ReleaseFiles, command_arguments
 
 COMMANDS = ("record", "check", "survey", "digests", "verify", "check-rehearsal")
 

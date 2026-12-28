@@ -11,8 +11,8 @@ import subprocess
 import sys
 
 import pytest
-from release_cli_test import ROOT, VERSION, packaged, recorded
-from release_test_files import ReleaseFiles, command_arguments
+from release_cli_test import ROOT, packaged, recorded
+from release_test_files import VERSION, ReleaseFiles, command_arguments
 
 __all__ = ["packaged", "recorded"]
 
