@@ -116,7 +116,7 @@ def read_record(record: dict[str, str]) -> dict[str, str]:
     """
     with TemporaryDirectory(prefix="candidate-property-") as directory:
         path = Path(directory) / "candidate.json"
-        path.write_text(json.dumps(record))
+        path.write_text(json.dumps(record), encoding="utf-8")
         return artifact.read_candidate(path)
 
 

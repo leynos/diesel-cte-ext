@@ -23,7 +23,8 @@ import release_registry as registry
 def workflow(name: str) -> dict[str, Any]:
     """Parse workflow structure without treating the YAML on key as a boolean."""
     return yaml.load(
-        (ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader
+        (ROOT / ".github/workflows" / name).read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
     )
 
 
@@ -175,7 +176,7 @@ def test_invalid_identity(
     """Reject corrupt identities before path construction or release effects."""
     candidate[field] = value
     path = tmp_path / "candidate.json"
-    path.write_text(json.dumps(candidate))
+    path.write_text(json.dumps(candidate), encoding="utf-8")
     with pytest.raises(ValueError):
         artifact.read_candidate(path)
 

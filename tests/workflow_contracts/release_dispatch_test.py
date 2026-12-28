@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import shlex
@@ -12,57 +11,21 @@ from urllib.request import Request
 
 import pytest
 import yaml
-from release_cli_test import COMMIT, ROOT, VERSION, packaged, recorded, release
+from release_cli_test import (
+    ROOT,
+    VERSION,
+    packaged,
+    recorded,
+    release,
+)
 
 __all__ = ["packaged", "recorded"]
 
 import release_artifact as artifact
-import release_commands as commands
 import release_registry as registry
+from release_test_files import ReleaseFiles, command_arguments
 
 COMMANDS = ("record", "check", "survey", "digests", "verify", "check-rehearsal")
-
-
-def command_arguments(command: str, args: argparse.Namespace) -> list[str]:
-    """Render the real required arguments for one release command.
-
-    Parameters
-    ----------
-    command : str
-        Release subcommand whose arguments are required.
-    args : argparse.Namespace
-        Paths created by the qualified archive fixture.
-
-    Returns
-    -------
-    list[str]
-        Arguments accepted by the real command parser.
-    """
-    options = {
-        "record": [
-            "--manifest-path",
-            str(args.manifest_path),
-            "--package-directory",
-            str(args.package_directory),
-            "--commit",
-            COMMIT,
-            "--tag",
-            f"v{VERSION}",
-        ],
-        "check": [
-            "--package-directory",
-            str(args.package_directory),
-            "--commit",
-            COMMIT,
-            "--tag",
-            f"v{VERSION}",
-        ],
-        "survey": ["--github-output", str(args.github_output)],
-        "digests": ["--output", str(args.output)],
-        "verify": ["--commit", COMMIT, "--tag", f"v{VERSION}"],
-        "check-rehearsal": ["--report", str(args.report)],
-    }
-    return [command, "--candidate", str(args.candidate), *options[command]]
 
 
 def registry_opener(candidate: dict[str, str], archive: bytes) -> registry.Opener:
@@ -101,22 +64,23 @@ def registry_opener(candidate: dict[str, str], archive: bytes) -> registry.Opene
     return open_request
 
 
-def write_report(args: argparse.Namespace) -> None:
+def write_report(args: ReleaseFiles) -> None:
     """Provide the verified rehearsal outcome expected by the single crate gate.
 
     Parameters
     ----------
-    args : argparse.Namespace
+    args : ReleaseFiles
         Destination report path owned by the test fixture.
     """
     args.report.write_text(
-        f"Archive checks against expected\n- diesel-cte-ext {VERSION}: verified (dry-run publish archive matches)\n"
+        f"Archive checks against expected\n- diesel-cte-ext {VERSION}: verified (dry-run publish archive matches)\n",
+        encoding="utf-8",
     )
 
 
 @pytest.mark.parametrize("command", COMMANDS)
 def test_main_valid_command(
-    recorded: tuple[argparse.Namespace, dict[str, str]], command: str
+    recorded: tuple[ReleaseFiles, dict[str, str]], command: str
 ) -> None:
     """Every workflow command accepts qualified bytes and its documented arguments."""
     args, candidate = recorded
@@ -128,18 +92,19 @@ def test_main_valid_command(
     assert result == 0, f"The valid {command} command must succeed"
     if command == "digests":
         assert (
-            args.output.read_text()
+            args.output.read_text(encoding="utf-8")
             == f"{candidate['sha256']}  diesel-cte-ext-{VERSION}.crate\n"
         ), "Digest command must render the qualified archive digest"
     if command == "survey":
-        assert args.github_output.read_text() == f"action=skip\nversion={VERSION}\n", (
-            "An identical published release must skip upload"
-        )
+        assert (
+            args.github_output.read_text(encoding="utf-8")
+            == f"action=skip\nversion={VERSION}\n"
+        ), "An identical published release must skip upload"
 
 
 @pytest.mark.parametrize("command", COMMANDS)
 def test_main_refused_command(
-    recorded: tuple[argparse.Namespace, dict[str, str]],
+    recorded: tuple[ReleaseFiles, dict[str, str]],
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
@@ -149,7 +114,7 @@ def test_main_refused_command(
     if command == "record":
         argv[-1] = "v0.3.0"
     else:
-        args.candidate.write_text("{}")
+        args.candidate.write_text("{}", encoding="utf-8")
     result = release.main(argv, opener=registry_opener(candidate, b"unused"))
     assert result == 1, f"The invalid {command} candidate must be refused"
     error = capsys.readouterr().err
@@ -163,7 +128,7 @@ def test_main_refused_command(
 
 @pytest.mark.parametrize("published", [False, True])
 def test_write_survey_injected_http(
-    recorded: tuple[argparse.Namespace, dict[str, str]], published: bool
+    recorded: tuple[ReleaseFiles, dict[str, str]], published: bool
 ) -> None:
     """Compose a real registry query, policy decision, and workflow output write."""
     args, candidate = recorded
@@ -176,15 +141,18 @@ def test_write_survey_injected_http(
             raise HTTPError(request.full_url, 404, "not found", {}, None)
         return existing(request, timeout=timeout)
 
-    commands.write_survey(args.github_output, candidate, opener=opener)
-    action = "skip" if published else "publish"
-    assert args.github_output.read_text() == f"action={action}\nversion={VERSION}\n", (
-        "The observed registry state must control the workflow decision"
+    assert release.main(command_arguments("survey", args), opener=opener) == 0, (
+        "Observed registry state must pass the survey CLI"
     )
+    action = "skip" if published else "publish"
+    assert (
+        args.github_output.read_text(encoding="utf-8")
+        == f"action={action}\nversion={VERSION}\n"
+    ), "The observed registry state must control the workflow decision"
 
 
 def test_main_verifies_registry_bytes(
-    recorded: tuple[argparse.Namespace, dict[str, str]],
+    recorded: tuple[ReleaseFiles, dict[str, str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Matching metadata cannot authorize a different downloaded archive."""
@@ -209,7 +177,7 @@ def workflow_commands() -> list[list[str]]:
     """
     calls = []
     for path in (ROOT / ".github/workflows").glob("release*.yml"):
-        document = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         calls.extend(document_commands(document))
     return calls
 
@@ -280,7 +248,7 @@ def test_workflow_command_parser(argv: list[str]) -> None:
     ],
 )
 def test_main_requires_individual_argument(
-    recorded: tuple[argparse.Namespace, dict[str, str]],
+    recorded: tuple[ReleaseFiles, dict[str, str]],
     capsys: pytest.CaptureFixture[str],
     command: str,
     required: str,

@@ -9,28 +9,10 @@ from typing import BinaryIO
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-NAME = "diesel-cte-ext"
-LIMIT = 32 * 1024 * 1024
+import release_validation as validation
+from release_validation import NAME, require
+
 Opener = Callable[..., AbstractContextManager[BinaryIO]]
-
-
-def require(condition: bool, reason: str) -> None:
-    """Reject invalid registry state.
-
-    Parameters
-    ----------
-    condition : bool
-        Invariant that must hold.
-    reason : str
-        Diagnostic for a failed invariant.
-
-    Raises
-    ------
-    ValueError
-        The required invariant does not hold.
-    """
-    if not condition:
-        raise ValueError(reason)
 
 
 def fetch_registry_checksum(
@@ -61,12 +43,12 @@ def fetch_registry_checksum(
     )
     try:
         with opener(request, timeout=30) as response:
-            data = response.read(LIMIT + 1)
+            data = response.read(validation.LIMIT + 1)
     except HTTPError as error:
         if error.code == 404:
             return None
         raise
-    require(len(data) <= LIMIT, "registry response exceeds limit")
+    require(len(data) <= validation.LIMIT, "registry response exceeds limit")
     metadata = json.loads(data)["version"]
     require(
         metadata.get("crate") == NAME
@@ -135,8 +117,8 @@ def verify(candidate: dict[str, str], opener: Opener = urlopen) -> None:
         headers={"User-Agent": "diesel-cte-ext-release/1"},
     )
     with opener(request, timeout=30) as response:
-        archive = response.read(LIMIT + 1)
-    require(len(archive) <= LIMIT, "registry archive exceeds limit")
+        archive = response.read(validation.LIMIT + 1)
+    require(len(archive) <= validation.LIMIT, "registry archive exceeds limit")
     require(
         hashlib.sha256(archive).hexdigest() == candidate["sha256"],
         "published archive differs from qualified candidate",

@@ -813,16 +813,16 @@ then lower-case letters or digits, with single hyphens between words.
 Unsupported fences, unknown identifiers and entries left behind after an
 example is removed fail the gate.
 
-The loader reads the maintained Markdown on each run. Historical TOML preserves
-the old feature selections for comparison. Current declarations must select the
-documented backend and async settings. Bash examples map to fixed invocations.
-The gate never evaluates Markdown as shell input. In
-`scripts/test_documentation_contracts.py`, pass a target resolver to
-`validate(root, resolve_make_target)`. Only the command-line adapter supplies
-the real Make dry run. Within `scripts/documentation_contracts`, keep
-dependency checks in `manifests.py` and workspace creation in `generation.py`.
-Generation resolves the repository root before writing paths into nested
-manifests.
+The loader in `scripts/documentation_contracts/loader.py` reads the maintained
+Markdown on each run. Historical TOML preserves the old feature selections for
+comparison. Current declarations must select the documented backend and async
+settings. Bash examples map to fixed invocations. The gate never evaluates
+Markdown as shell input. In `scripts/test_documentation_contracts.py`, pass a
+target resolver to `validate(root, resolve_make_target)`. Only the command-line
+adapter supplies the real Make dry run. Within
+`scripts/documentation_contracts`, keep dependency checks in `manifests.py` and
+workspace creation in `generation.py`. Generation resolves the repository root
+before writing paths into nested manifests.
 
 The preparation target generates a consumer under
 `target/documentation-contracts`, fetches dependencies and warms the test
@@ -847,11 +847,21 @@ publication job invokes the installed tool with `--live`. Under
 `scripts/release`, `release_candidate.py` parses arguments and dispatches to
 `release_commands.py`. Supply `--manifest-path Cargo.toml` when recording the
 candidate. Keep archive and identity validation in `release_artifact.py` and
-registry queries and recovery decisions in `release_registry.py`. Use
+registry queries and recovery decisions in `release_registry.py`. Shared
+identity values and checks belong in `release_validation.py`. Use
 `release_rehearsal.py` to validate Lading reports and `release_output.py` to
 write the action and version to GitHub Actions output. The Make targets own
 Cargo and Lading invocation, and the tag workflow owns credential exchange and
 job ordering.
+
+The `package` job in `.github/workflows/release-package.yml` and the local
+rehearsal run `make package-crates`. It packages the single crate with
+`cargo package --locked -p diesel-cte-ext`.
+
+Spelling and release tooling invoke `uv` directly. The spelling baseline
+requires a release tag, while `scripts/uv_gate.py` accepts only a full commit
+for Git dependencies. Release tooling uses the locked Lading project with
+`uv sync --python 3.14 --project tools/lading --locked`.
 
 The `postgres-tests` job runs `make test-documentation-contracts`, which calls
 `make prepare-documentation-contracts` to fetch and warm the generated builds.

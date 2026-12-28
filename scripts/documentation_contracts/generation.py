@@ -58,8 +58,8 @@ debug = 0
 incremental = false
 '''
     (output / "Cargo.toml").write_text(manifest, encoding="utf-8")
-    lock = (root / "Cargo.lock").read_text(encoding="utf-8")
-    (output / "Cargo.lock").write_text(lock, encoding="utf-8")
+    lock = (root / "Cargo.lock").read_bytes()
+    (output / "Cargo.lock").write_bytes(lock)
     for identifier in registry.MANIFESTS:
         consumer = output / "consumers" / identifier
         (consumer / "src").mkdir(parents=True, exist_ok=True)
@@ -69,7 +69,7 @@ incremental = false
             f"\n[patch.crates-io]\ndiesel-cte-ext = {{ path = {encoded_root} }}\n"
         )
         (consumer / "Cargo.toml").write_text(content, encoding="utf-8")
-        (consumer / "Cargo.lock").write_text(lock, encoding="utf-8")
+        (consumer / "Cargo.lock").write_bytes(lock)
         (consumer / "src/main.rs").write_text(
             "//! Resolve the dependency declaration from maintained documentation.\nfn main() {}\n",
             encoding="utf-8",

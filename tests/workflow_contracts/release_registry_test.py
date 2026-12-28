@@ -55,7 +55,7 @@ def test_registry_metadata_size(
 ) -> None:
     """A complete but oversized metadata response must fail before decoding."""
     http = RegistryHTTP(version_metadata(candidate))
-    monkeypatch.setattr(registry, "LIMIT", 64)
+    monkeypatch.setattr(registry.validation, "LIMIT", 64)
     with pytest.raises(ValueError, match="registry response exceeds limit"):
         registry.fetch_registry_checksum(candidate, http)
 
@@ -67,7 +67,7 @@ def test_registry_archive_size(
     archive = b"x" * 257
     candidate["sha256"] = hashlib.sha256(archive).hexdigest()
     http = RegistryHTTP(version_metadata(candidate), archive)
-    monkeypatch.setattr(registry, "LIMIT", 256)
+    monkeypatch.setattr(registry.validation, "LIMIT", 256)
     with pytest.raises(ValueError, match="registry archive exceeds limit"):
         registry.verify(candidate, http)
 

@@ -20,5 +20,5 @@ def write_action(path: Path, action: str, version: str) -> None:
     OSError
         The workflow output could not be appended.
     """
-    with path.open("a") as output:
+    with path.open("a", encoding="utf-8") as output:
         output.write(f"action={action}\nversion={version}\n")

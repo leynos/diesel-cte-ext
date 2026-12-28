@@ -14,6 +14,7 @@ from urllib.request import urlopen
 import release_commands as commands
 from release_artifact import read_candidate
 from release_registry import Opener
+from release_validation import ReleaseIdentity
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -60,7 +61,12 @@ def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
         Candidate decoding or command execution failed.
     """
     if args.command == "record":
-        commands.record(args, manifest_path=args.manifest_path)
+        commands.record(
+            args.manifest_path,
+            args.package_directory,
+            args.candidate,
+            ReleaseIdentity(args.commit, args.tag),
+        )
         return
     candidate = read_candidate(args.candidate)
     if args.command == "survey":
@@ -68,15 +74,21 @@ def execute(args: argparse.Namespace, *, opener: Opener = urlopen) -> None:
         return
     if args.command == "verify":
         commands.verify_candidate(
-            args.candidate.parent, candidate, (args.commit, args.tag), opener=opener
+            args.candidate.parent,
+            candidate,
+            ReleaseIdentity(args.commit, args.tag),
+            opener=opener,
         )
         return
-    handlers = {
-        "check": commands.check_candidate,
-        "digests": commands.write_digests,
-        "check-rehearsal": commands.check_rehearsal,
-    }
-    handlers[args.command](args, candidate)
+    if args.command == "check":
+        commands.check_candidate(
+            args.package_directory, candidate, ReleaseIdentity(args.commit, args.tag)
+        )
+        return
+    if args.command == "digests":
+        commands.write_digests(args.output, candidate)
+        return
+    commands.check_rehearsal(args.report, candidate)
 
 
 def main(argv: list[str] | None = None, *, opener: Opener = urlopen) -> int:

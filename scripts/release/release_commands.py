@@ -1,6 +1,5 @@
 """Compose release archive, registry, report and output adapters at command boundaries."""
 
-import argparse
 import json
 import re
 import shutil
@@ -8,25 +7,34 @@ import tomllib
 from pathlib import Path
 from urllib.request import urlopen
 
-from release_artifact import VERSION, digest, filename, inspect_archive, require
+from release_artifact import VERSION, digest, filename, inspect_archive
 from release_output import write_action
 from release_registry import (
-    NAME,
     Opener,
     fetch_registry_checksum,
     publication_action,
     verify,
 )
 from release_rehearsal import rehearsal
+from release_validation import NAME, ReleaseIdentity, require
 
 
-def record(args: argparse.Namespace, *, manifest_path: Path) -> None:
+def record(
+    manifest_path: Path,
+    package_directory: Path,
+    candidate_path: Path,
+    identity: ReleaseIdentity,
+) -> None:
     """Retain the archive beside its record after checking package and tag.
 
     Parameters
     ----------
-    args : argparse.Namespace
-        Source package directory, target record path, commit and tag.
+    package_directory : Path
+        Directory containing Cargo's verified package archive.
+    candidate_path : Path
+        Destination identity record and retained archive directory.
+    identity : ReleaseIdentity
+        Source commit and release tag to bind to the candidate.
     manifest_path : Path
         Explicit manifest whose package identity must match the archive.
 
@@ -35,36 +43,42 @@ def record(args: argparse.Namespace, *, manifest_path: Path) -> None:
     ValueError, OSError, tarfile.TarError
         The manifest or archive is invalid, or retention failed.
     """
-    package = tomllib.loads(manifest_path.read_text())["package"]
+    package = tomllib.loads(manifest_path.read_text(encoding="utf-8"))["package"]
     version = package["version"]
     require(
         package["name"] == NAME and bool(VERSION.fullmatch(version)),
         "invalid manifest identity",
     )
-    require(args.tag in ("", "v" + version), "release tag differs from package version")
-    require(bool(re.fullmatch(r"[0-9a-f]{40}", args.commit)), "invalid commit")
+    require(
+        identity.tag in ("", "v" + version), "release tag differs from package version"
+    )
+    require(bool(re.fullmatch(r"[0-9a-f]{40}", identity.commit)), "invalid commit")
     candidate = {
         "name": NAME,
         "version": version,
-        "commit": args.commit,
-        "tag": args.tag,
+        "commit": identity.commit,
+        "tag": identity.tag,
         "sha256": "",
     }
-    source = args.package_directory / filename(candidate)
-    inspect_archive(source, version, args.commit)
+    source = package_directory / filename(candidate)
+    inspect_archive(source, version, identity.commit)
     candidate["sha256"] = digest(source)
-    args.candidate.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, args.candidate.parent / source.name)
-    args.candidate.write_text(json.dumps(candidate, indent=2) + "\n")
+    candidate_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, candidate_path.parent / source.name)
+    candidate_path.write_text(json.dumps(candidate, indent=2) + "\n", encoding="utf-8")
 
 
-def check_candidate(args: argparse.Namespace, candidate: dict[str, str]) -> None:
+def check_candidate(
+    package_directory: Path, candidate: dict[str, str], identity: ReleaseIdentity
+) -> None:
     """Compare a freshly packaged archive with the retained candidate.
 
     Parameters
     ----------
-    args : argparse.Namespace
-        Package directory plus the expected source commit and release tag.
+    package_directory : Path
+        Directory containing the freshly packaged archive.
+    identity : ReleaseIdentity
+        Expected clean source commit and tag.
     candidate : dict[str, str]
         Retained identity to compare with the newly packaged archive.
 
@@ -74,22 +88,22 @@ def check_candidate(args: argparse.Namespace, candidate: dict[str, str]) -> None
         Repackaged identity or bytes differ, or the archive cannot be read.
     """
     require(
-        candidate["commit"] == args.commit and candidate["tag"] == args.tag,
+        candidate["commit"] == identity.commit and candidate["tag"] == identity.tag,
         "candidate commit or tag differs from this run",
     )
-    path = args.package_directory / filename(candidate)
-    inspect_archive(path, candidate["version"], args.commit)
+    path = package_directory / filename(candidate)
+    inspect_archive(path, candidate["version"], identity.commit)
     require(
         digest(path) == candidate["sha256"], "reproduced archive differs from candidate"
     )
 
 
-def write_digests(args: argparse.Namespace, candidate: dict[str, str]) -> None:
+def write_digests(output_path: Path, candidate: dict[str, str]) -> None:
     """Write the candidate digest in Lading's expected archive format.
 
     Parameters
     ----------
-    args : argparse.Namespace
+    output_path : Path
         Destination output path for the Lading digest list.
     candidate : dict[str, str]
         Qualified SHA-256 and package identity to render.
@@ -99,7 +113,9 @@ def write_digests(args: argparse.Namespace, candidate: dict[str, str]) -> None:
     OSError
         The digest output file cannot be written.
     """
-    args.output.write_text(f"{candidate['sha256']}  {filename(candidate)}\n")
+    output_path.write_text(
+        f"{candidate['sha256']}  {filename(candidate)}\n", encoding="utf-8"
+    )
 
 
 def write_survey(
@@ -129,7 +145,7 @@ def write_survey(
 def verify_candidate(
     archive_directory: Path,
     candidate: dict[str, str],
-    identity: tuple[str, str],
+    identity: ReleaseIdentity,
     *,
     opener: Opener = urlopen,
 ) -> None:
@@ -139,8 +155,8 @@ def verify_candidate(
     ----------
     archive_directory : Path
         Directory containing the retained candidate archive.
-    identity : tuple[str, str]
-        Expected source commit and tag in that order.
+    identity : ReleaseIdentity
+        Expected source commit and tag.
     candidate : dict[str, str]
         Qualified identity whose retained archive and public bytes must agree.
     opener : Opener
@@ -152,23 +168,23 @@ def verify_candidate(
         Identity or bytes differ, or an archive or registry read failed.
     """
     require(
-        (candidate["commit"], candidate["tag"]) == identity,
+        (candidate["commit"], candidate["tag"]) == (identity.commit, identity.tag),
         "verification identity differs from this run",
     )
     path = archive_directory / filename(candidate)
     require(
         digest(path) == candidate["sha256"], "retained archive differs from candidate"
     )
-    inspect_archive(path, candidate["version"], identity[0])
+    inspect_archive(path, candidate["version"], identity.commit)
     verify(candidate, opener)
 
 
-def check_rehearsal(args: argparse.Namespace, candidate: dict[str, str]) -> None:
+def check_rehearsal(report_path: Path, candidate: dict[str, str]) -> None:
     """Validate the Lading report read from the supplied file.
 
     Parameters
     ----------
-    args : argparse.Namespace
+    report_path : Path
         Path to the captured Lading rehearsal report.
     candidate : dict[str, str]
         Package identity requiring exactly one verified archive outcome.
@@ -178,4 +194,4 @@ def check_rehearsal(args: argparse.Namespace, candidate: dict[str, str]) -> None
     ValueError, OSError
         The report cannot be read or fails to verify the candidate.
     """
-    rehearsal(candidate, args.report.read_text())
+    rehearsal(candidate, report_path.read_text(encoding="utf-8"))

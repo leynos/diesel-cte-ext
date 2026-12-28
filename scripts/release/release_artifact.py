@@ -7,7 +7,8 @@ import tarfile
 import tomllib
 from pathlib import Path
 
-from release_registry import LIMIT, NAME, require
+import release_validation as validation
+from release_validation import NAME, require
 
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?")
 
@@ -52,7 +53,7 @@ def read_candidate(path: Path) -> dict[str, str]:
     ValueError, OSError
         The candidate record is malformed, invalid, or unreadable.
     """
-    value = json.loads(path.read_text())
+    value = json.loads(path.read_text(encoding="utf-8"))
     require(isinstance(value, dict), "candidate must be an object")
     require(
         set(value) == {"commit", "tag", "name", "version", "sha256"},
@@ -117,14 +118,14 @@ def inspect_archive(path: Path, version: str, commit: str) -> None:
             """Read a bounded regular archive member without extracting paths."""
             member = archive.getmember(prefix + name)
             require(
-                member.isfile() and member.size <= LIMIT,
+                member.isfile() and member.size <= validation.LIMIT,
                 f"invalid archive member {name}",
             )
             stream = archive.extractfile(member)
             require(stream is not None, f"missing archive member {name}")
-            return stream.read(LIMIT + 1)
+            return stream.read(validation.LIMIT + 1)
 
-        manifest = tomllib.loads(read("Cargo.toml").decode())["package"]
+        manifest = tomllib.loads(read("Cargo.toml").decode("utf-8"))["package"]
         vcs = json.loads(read(".cargo_vcs_info.json"))["git"]
         require(
             manifest["name"] == NAME and manifest["version"] == version,

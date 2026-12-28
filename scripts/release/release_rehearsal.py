@@ -1,6 +1,6 @@
 """Validate the single-crate Lading archive-summary grammar."""
 
-from release_registry import NAME, require
+from release_validation import NAME, require
 
 
 def rehearsal(candidate: dict[str, str], report: str) -> None:

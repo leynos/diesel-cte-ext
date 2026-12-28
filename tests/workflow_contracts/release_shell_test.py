@@ -40,7 +40,7 @@ def _run(
     shutil.copy(ROOT / "scripts/release" / script, directory)
     for name in ("gh", "cargo"):
         stub = root / name
-        stub.write_text(FAKE)
+        stub.write_text(FAKE, encoding="utf-8")
         stub.chmod(0o700)
     log = root / "calls"
     log.touch()
@@ -56,7 +56,7 @@ def _run(
         check=False,
         timeout=15,
     )
-    return result.returncode, log.read_text().splitlines()
+    return result.returncode, log.read_text(encoding="utf-8").splitlines()
 
 
 @pytest.mark.parametrize(
@@ -80,11 +80,11 @@ def test_complete_draft(tmp_path: Path, state: str, tag: str, fail: int) -> None
     assets = tmp_path / "assets"
     assets.mkdir()
     (assets / "test.crate").write_bytes(b"archive")
-    (assets / "candidate.json").write_text("{}")
+    (assets / "candidate.json").write_text("{}", encoding="utf-8")
     notes = tmp_path / f"docs/releases/{tag}.md"
     if tag == TAG:
         notes.parent.mkdir(parents=True)
-        notes.write_text("Beta notes")
+        notes.write_text("Beta notes", encoding="utf-8")
     status, calls = _run(
         tmp_path, ["github-release.sh", tag, "assets"], state=state, fail=fail
     )
@@ -105,7 +105,9 @@ def test_complete_draft(tmp_path: Path, state: str, tag: str, fail: int) -> None
     assert status == fail, "upload failures must propagate"
     assert calls == expected, "draft recovery must preserve release and asset order"
     digest = hashlib.sha256(b"archive").hexdigest()
-    assert (assets / "SHA256SUMS").read_text() == f"{digest}  test.crate\n", (
+    assert (assets / "SHA256SUMS").read_text(
+        encoding="utf-8"
+    ) == f"{digest}  test.crate\n", (
         "release checksum must identify the uploaded archive"
     )
 
@@ -169,7 +171,7 @@ def test_consumer_cleanup(tmp_path: Path, fail: int) -> None:
     if not fail:
         expected.append("test --offline --all-targets")
     assert calls == expected, "offline execution requires successful warm-up"
-    manifest = tomllib.loads((tmp_path / "calls.manifest").read_text())
+    manifest = tomllib.loads((tmp_path / "calls.manifest").read_text(encoding="utf-8"))
     assert manifest["dependencies"]["diesel-cte-ext"] == {
         "version": "=" + TAG[1:],
         "features": ["sqlite"],
@@ -186,7 +188,7 @@ def test_lading_refuses_missing_digests() -> None:
     """Exercise Make's refusal and inspect the planned command without uploading."""
     import shlex
 
-    config = tomllib.loads((ROOT / "lading.toml").read_text())
+    config = tomllib.loads((ROOT / "lading.toml").read_text(encoding="utf-8"))
     assert config["publish"]["order"] == ["diesel-cte-ext"], (
         "Lading must publish only diesel-cte-ext"
     )

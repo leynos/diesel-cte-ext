@@ -196,6 +196,14 @@ def test_preparation_dependency_paths_resolve_to_the_repository(
     """
     monkeypatch.chdir(documented_tree)
     root = Path(".") if relative else documented_tree
+    lock = (
+        (root / "Cargo.lock")
+        .read_bytes()
+        .replace(b"\r\n", b"\n")
+        .replace(b"\n", b"\r\n")
+    )
+    assert b"\r\n" in lock, "fixture must expose newline conversion"
+    (root / "Cargo.lock").write_bytes(lock)
     prepare(root, load(root))
     output = documented_tree / "target/documentation-contracts"
     execution = tomllib.loads((output / "Cargo.toml").read_text(encoding="utf-8"))
@@ -215,6 +223,9 @@ def test_preparation_dependency_paths_resolve_to_the_repository(
     for manifest, dependency in zip(
         [output / "Cargo.toml", *manifests], dependencies, strict=True
     ):
+        assert (manifest.parent / "Cargo.lock").read_bytes() == lock, (
+            f"{manifest} must receive an exact copy of the original lockfile"
+        )
         path = Path(dependency["path"])
         assert path.is_absolute(), (
             "generated dependencies must retain the resolved absolute repository path"
