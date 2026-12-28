@@ -107,3 +107,24 @@ def test_archive_nonregular_vcs(tmp_path: Path) -> None:
     archive_with_vcs(path, tarfile.DIRTYPE)
     with pytest.raises(ValueError, match="invalid archive member .cargo_vcs_info.json"):
         artifact.inspect_archive(path, VERSION, COMMIT)
+
+
+def test_archive_oversized_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse an oversized manifest before processing the archive provenance.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for the disposable crate.
+    monkeypatch : pytest.MonkeyPatch
+        Restore the production member size limit after the test.
+    """
+    path = tmp_path / "oversized.crate"
+    archive_with_vcs(path, None)
+    with tarfile.open(path) as archive:
+        size = archive.getmember(f"diesel-cte-ext-{VERSION}/Cargo.toml").size
+    monkeypatch.setattr(artifact.validation, "LIMIT", size - 1)
+    with pytest.raises(ValueError, match=r"invalid archive member Cargo\.toml"):
+        artifact.inspect_archive(path, VERSION, COMMIT)

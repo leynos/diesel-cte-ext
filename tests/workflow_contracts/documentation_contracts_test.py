@@ -233,3 +233,17 @@ def test_preparation_dependency_paths_resolve_to_the_repository(
         assert (manifest.parent / path).resolve() == documented_tree.resolve(), (
             "Cargo must resolve each generated manifest dependency to the selected repository"
         )
+
+
+def test_missing_documented_example(documented_tree: Path) -> None:
+    """Reject missing executable targets even when commands match the registry.
+
+    Parameters
+    ----------
+    documented_tree : Path
+        Copy of the shipped documents and examples.
+    """
+    validate(documented_tree, lambda target: None)
+    (documented_tree / "examples/sqlite_fibonacci.rs").unlink()
+    with pytest.raises(ValueError, match="documented example target does not exist"):
+        validate(documented_tree, lambda target: None)

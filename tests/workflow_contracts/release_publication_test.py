@@ -330,3 +330,23 @@ def test_qualified_upload_and_verification() -> None:
         upload["run"]
         == 'make publish-crates EXPECTED_DIGESTS="$RUNNER_TEMP/expected-digests"'
     ), "Upload must pass qualified digests to Lading"
+
+
+def test_release_concurrency() -> None:
+    """Serialize each release tag and cancel only superseded PR rehearsals."""
+    publish = yaml.safe_load(
+        (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    )["concurrency"]
+    assert publish["group"] == "release-${{ github.ref }}", (
+        "concurrent attempts for the same tag must serialize"
+    )
+    assert publish["cancel-in-progress"] is False, (
+        "a new run must never interrupt a publication"
+    )
+    dry = workflow("release-dry-run.yml")["concurrency"]
+    assert dry["group"] == (
+        "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
+    ), "rehearsals must be isolated by workflow and pull request"
+    assert dry["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}", (
+        "only a pull request may cancel a superseded rehearsal"
+    )

@@ -45,12 +45,12 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Check the diesel-cte-ext manifest
-        uses: leynos/shared-actions/.github/actions/ensure-cargo-version@69e902c43424a4bc77e00f91f61971759765efa1
+        uses: leynos/shared-actions/.github/actions/ensure-cargo-version@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           manifests: Cargo.toml
           check-tag: ${{ inputs.release-tag != '' }}
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@69e902c43424a4bc77e00f91f61971759765efa1
+        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           install-mold: true
           install-binstall: 'false'
