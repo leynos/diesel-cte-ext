@@ -797,3 +797,97 @@ change what the lint reports). CI installs the same pinned versions with the
 `install-yaml-lint` action of `leynos/shared-actions` before it runs
 `make lint`. The `YAMLLINT` and `ACTIONLINT` variables name the commands when
 they are not on `PATH`.
+
+## Executable documentation
+
+Run `make test-documentation-contracts` to check the README, users' guide and
+migration guide. The normal `make test` gate includes it. The PostgreSQL CI job
+runs it outside coverage on the same host as the embedded database tests. Set
+`BUILD_JOBS=-j1` to limit Cargo concurrency during documentation builds,
+consumer checks, generated tests and example runs.
+
+Place a unique marker such as `<!-- tested-example: guide-names -->` before
+each top-level backtick fence. Register the identifier in
+`scripts/documentation_contracts/registry.py`. Use a lower-case letter first,
+then lower-case letters or digits, with single hyphens between words.
+Unsupported fences, unknown identifiers and entries left behind after an
+example is removed fail the gate.
+
+The loader in `scripts/documentation_contracts/loader.py` reads the maintained
+Markdown as UTF-8 on each run. Historical TOML preserves the old feature
+selections for comparison. Current declarations must select the documented
+backend and async settings. Bash examples map to fixed invocations. The gate
+never evaluates Markdown as shell input. In
+`scripts/test_documentation_contracts.py`, pass a target resolver to
+`validate(root, resolve_make_target)`. Only the command-line adapter supplies
+the real Make dry run. Within `scripts/documentation_contracts`, keep package
+and dependency checks in `manifests.py` and workspace creation in
+`generation.py`. Generation resolves the repository root before writing paths
+into nested manifests.
+
+The preparation target generates a consumer under
+`target/documentation-contracts`, fetches dependencies and warms the test
+binary before the offline run. Extend the driver in
+`scripts/documentation_contracts/rust.py` when adding a Rust example. Execute
+queries against in-memory SQLite or temporary PostgreSQL databases. For
+fragment constructors without a terminating recursive step, check SQL
+generation because executing them would recurse indefinitely. Add a negative
+control in `tests/workflow_contracts` that changes the maintained input and
+demonstrates the failure.
+
+## Release tooling
+
+Follow the [release procedure](releasing-crates.md) and
+[ADR 0007](adrs/adr-0007-bind-trusted-publication-to-a-qualified-archive.md).
+The reusable rehearsal in `release-package.yml` runs `make publish-check`. The
+protected publication job in `release.yml` runs `make publish-crates`. Both
+invoke Lading, which reads the repository's `lading.toml` configuration.
+`publish.order` lists the single crate, `diesel-cte-ext`.
+`publish.strip_patches = "per-crate"` removes workspace patches for each crate
+during staging. `publish.stage_exclude` omits build output in `target` and the
+tool environment in `tools/lading/.venv` from the staged copy.
+`preflight.unit_tests_only = true` limits Lading's own test phase to unit tests
+when preflight runs. The separate repository gates still apply.
+
+The release targets use the pinned stable toolchain and its default backend.
+They preserve inherited `RUSTFLAGS`, assigning an empty value when absent to
+use the platform linker without adding development flags. Lading runs from a
+locked Python 3.14 environment. The explicit `uv sync --locked` step can fetch
+its pinned Git dependency on a clean runner before authentication. Only the
+publication job invokes the installed tool with `--live`. Under
+`scripts/release`, `release_candidate.py` parses arguments and dispatches to
+`release_commands.py`. Supply `--manifest-path Cargo.toml` when recording the
+candidate. Keep archive and identity validation in `release_artifact.py` and
+registry queries and recovery decisions in `release_registry.py`. Shared
+identity values and checks belong in `release_validation.py`. Use
+`release_rehearsal.py` to validate Lading reports and `release_output.py` to
+write the action and version to GitHub Actions output. The Make targets own
+Cargo and Lading invocation, and the tag workflow owns credential exchange and
+job ordering.
+
+The `package` job in `.github/workflows/release-package.yml` and the local
+rehearsal run `make package-crates`. It packages the single crate with
+`cargo package --locked -p diesel-cte-ext`.
+
+Spelling and release tooling invoke `uv` directly. The spelling baseline
+requires a release tag, while `scripts/uv_gate.py` accepts only a full commit
+for Git dependencies. Release tooling uses the locked Lading project with
+`uv sync --python 3.14 --project tools/lading --locked`.
+
+The `postgres-tests` job runs `make test-documentation-contracts`, which calls
+`make prepare-documentation-contracts` to fetch and warm the generated builds.
+The reusable `package` job installs the locked tool through the
+`install-lading` prerequisite of `publish-check` for unpublished versions. The
+protected `publish-crates-io` job calls `make install-lading` before
+authentication and `make publish-crates` with the qualified digests afterwards.
+
+The verification job passes the exact registry version to
+`scripts/release/consumer-smoke.sh`. It creates a disposable SQLite consumer
+under `target`, fetches dependencies, warms and runs the tests offline and
+removes the directory on exit.
+
+The announcement job passes the tag and candidate directory to
+`scripts/release/github-release.sh`. It preserves public releases and creates a
+draft if needed, setting `--prerelease` for hyphenated tags. It generates
+`SHA256SUMS`, uploads the archive, checksums and identity with `--clobber` to
+the draft, then makes the draft public.

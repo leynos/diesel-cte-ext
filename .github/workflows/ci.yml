@@ -74,6 +74,11 @@ jobs:
           # api.github.com; shared runner IPs hit unauthenticated rate limits.
           GITHUB_TOKEN: ${{ github.token }}
         run: make test-postgres
+      - name: Test documentation contracts
+        env:
+          TZDIR: /usr/share/zoneinfo
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make test-documentation-contracts
   # The downstream fixtures prove that selecting one backend does not pull in
   # the other, and that `diesel-async` appears only when `async` is selected.
   # They are a separate workspace with their own lockfile, so this job exists
@@ -197,6 +202,9 @@ jobs:
       - name: Lint
         run: make lint
       - name: Workflow contract tests
+        # Retain named outcomes for the uncached incremental compiler fixture.
+        env:
+          PYTEST_ADDOPTS: -vv
         run: make test-workflow-contracts
       - name: Test pg_worker preparation
         run: make test-prepare-pg-worker

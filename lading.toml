@@ -1,0 +1,8 @@
+# Single published crate. Retain Git metadata for reproducible Cargo archives.
+[publish]
+order = ["diesel-cte-ext"]
+strip_patches = "per-crate"
+stage_exclude = ["target", "tools/lading/.venv"]
+
+[preflight]
+unit_tests_only = true

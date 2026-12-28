@@ -23,7 +23,7 @@ const DEVELOPMENT_TARGETS: &[&str] = &[
 ];
 /// Makefile targets that measure or ship, so every command assigns `RUSTFLAGS`
 /// and none carries a standard flag.
-const HELD_OUT_TARGETS: &[&str] = &["release"];
+const HELD_OUT_TARGETS: &[&str] = &["release", "package-crates"];
 
 /// The host `make` is told it runs on, through `BUILD_HOST_OS`.
 #[derive(Clone, Copy)]
