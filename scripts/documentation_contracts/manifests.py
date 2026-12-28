@@ -219,10 +219,27 @@ def validate_package(package: dict[str, Any]) -> None:
     features = package["features"]
     for backend in ("postgres", "sqlite"):
         validate_backend_features(features, backend)
+    validate_activation(features)
+
+
+def validate_activation(features: dict[str, list[str]]) -> None:
+    """Check which features activate the optional asynchronous dependency.
+
+    Parameters
+    ----------
+    features : dict[str, list[str]]
+        Root Cargo feature table after validation of both backend edges.
+
+    Raises
+    ------
+    ValueError
+        Defaults include more or fewer than both synchronous backends, or
+        the async feature no longer selects its optional dependency.
+    """
     if set(features["default"]) != {"sqlite", "postgres"}:
-        raise ValueError("Cargo.toml: default or async activation contract changed")
+        raise ValueError("Cargo.toml: default must select only sqlite and postgres")
     if "dep:diesel-async" not in features["async"]:
-        raise ValueError("Cargo.toml: default or async activation contract changed")
+        raise ValueError("Cargo.toml: async must activate dep:diesel-async")
 
 
 def validate_msrv_documents(root: Path) -> None:

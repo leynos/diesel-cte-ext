@@ -25,6 +25,40 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
+    ("before", "after", "reason"),
+    [
+        (
+            'default = ["sqlite", "postgres"]',
+            'default = ["sqlite", "postgres", "async"]',
+            "default must select",
+        ),
+        ('"dep:diesel-async",', "", "async must activate"),
+    ],
+)
+def test_package_activation(
+    documented_tree: Path, before: str, after: str, reason: str
+) -> None:
+    """Detect drift between documented defaults and the actual manifest.
+
+    Parameters
+    ----------
+    documented_tree : Path
+        Disposable copy of the shipped inputs.
+    before, after : str
+        Original declaration and its deliberate corruption.
+    reason : str
+        Expected diagnostic for the changed activation edge.
+    """
+    validate(documented_tree, lambda target: None)
+    manifest = documented_tree / "Cargo.toml"
+    original = manifest.read_text(encoding="utf-8")
+    assert original.count(before) == 1, "mutation must target one declaration"
+    manifest.write_text(original.replace(before, after), encoding="utf-8")
+    with pytest.raises(ValueError, match=reason):
+        validate(documented_tree, lambda target: None)
+
+
+@pytest.mark.parametrize(
     "body,reason",
     [
         ("```rust\nlet a = 1;\n```", "missing"),
