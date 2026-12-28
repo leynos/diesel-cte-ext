@@ -1,4 +1,4 @@
-# Migration guide: v0.3.0 to v0.4.0
+# Migration guide: v0.3.0 to v0.4.0-beta1
 
 ## Who should read this
 
@@ -15,6 +15,12 @@ The rationale and rejected alternatives are in
 [ADR 0004](adrs/adr-0004-independent-diesel-backend-features.md) and
 [ADR 0006](adrs/adr-0006-diesel-2-4-and-diesel-async-0-10.md).
 
+Once the beta is available, use `=0.4.0-beta1` for the migration trial. Cargo
+excludes prereleases from the stable `0.4` requirement. Regenerate the consumer
+lockfile and inspect the normal dependency tree for the selected backend. A
+synchronous consumer should resolve Diesel 2.4 without `diesel-async`. For
+bundled SQLite, check that `libsqlite3-sys` is at least 0.39.
+
 ## Impact at a glance
 
 | Priority    | Area                        | What to do                                        |
@@ -24,7 +30,7 @@ The rationale and rejected alternatives are in
 | Required    | Dependencies and toolchain  | Use Diesel 2.4, diesel-async 0.10, and Rust 1.88. |
 | Recommended | Single-backend consumers    | Disable default features and pick a backend.      |
 
-_Table 1: Obligations when moving from v0.3.0 to v0.4.0._
+_Table 1: Obligations when moving from v0.3.0 to v0.4.0-beta1._
 
 ## 1. Add `async` where asynchronous connections are used
 
@@ -41,7 +47,7 @@ diesel-cte-ext = { version = "0.3", features = ["postgres"] }
 <!-- tested-example: migration-after-async -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "0.4"
+version = "=0.4.0-beta1"
 features = ["postgres", "async"]
 ```
 
@@ -60,15 +66,16 @@ diesel-cte-ext = { version = "0.3", features = ["postgres", "diesel-async"] }
 <!-- tested-example: migration-after-feature -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "0.4"
+version = "=0.4.0-beta1"
 features = ["postgres", "async"]
 ```
 
 ## 3. Optionally select a single backend
 
-Consumers that use only one backend can stop compiling the other. The v0.4.0
-release adds this selection; before it is published, pin a validated revision
-of the release candidate, then use the version requirement below.
+Consumers that use only one backend can stop compiling the other. The
+v0.4.0-beta1 release adds this selection; before it is published, pin a
+validated revision of the release candidate, then use the version requirement
+below.
 
 ### Before
 
@@ -83,7 +90,7 @@ diesel-cte-ext = { version = "0.3" }
 <!-- tested-example: migration-after-backend -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "0.4"
+version = "=0.4.0-beta1"
 default-features = false
 features = ["postgres"]
 ```
@@ -136,7 +143,8 @@ decision.
   - **Fix:** Replace `diesel-async` with `async` in the feature list.
 - **Error:** Cargo fails to select a version for a `diesel = "~2.4.0"`
   requirement, or rejects the package's `rust-version` of 1.88
-  - **Fix:** Upgrade to diesel-cte-ext 0.4.0 (or the validated revision) and
+  - **Fix:** Upgrade to `diesel-cte-ext` 0.4.0-beta1 (or the validated
+    revision) and
     use Rust 1.88 or newer; Diesel 2.4 and diesel-async 0.10 require it.
 - **Error:** an async build reports `AsyncPgConnection` or
   `SyncConnectionWrapper` missing after the upgrade

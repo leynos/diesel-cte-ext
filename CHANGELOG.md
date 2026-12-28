@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.4.0-beta1]
+
+### Breaking changes
+
+- Upgrade to Rust 1.88 and Diesel 2.4. Async consumers need `diesel-async`
+  0.10 and the explicit `async` feature. The implicit `diesel-async` feature
+  has been removed. The [migration guide](docs/v0-4-0-migration-guide.md) shows
+  the exact beta requirement and backend combinations.
+
+### Contributors
+
+- Thanks to @yasuomaidana for identifying the dependency-resolution problem,
+  investigating its consequences for SQLite consumers and contributing a
+  [proposed fix](https://github.com/leynos/diesel-cte-ext/pull/227).
+
 ### Fixed
 
 - Stop `WithCte` reporting a static query ID. Its SQL depends on the runtime
