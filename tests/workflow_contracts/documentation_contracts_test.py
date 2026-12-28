@@ -24,33 +24,61 @@ from test_documentation_contracts import prepare, validate
 ROOT = Path(__file__).resolve().parents[2]
 
 
+MIGRATION = "docs/v0-4-0-migration-guide.md"
+
+
 @pytest.mark.parametrize(
-    ("before", "after", "reason"),
+    ("source", "change", "reason"),
     [
         (
-            'default = ["sqlite", "postgres"]',
-            'default = ["sqlite", "postgres", "async"]',
+            "Cargo.toml",
+            (
+                'default = ["sqlite", "postgres"]',
+                'default = ["sqlite", "postgres", "async"]',
+            ),
             "default must select",
         ),
-        ('"dep:diesel-async",', "", "async must activate"),
+        ("Cargo.toml", ('"dep:diesel-async",', ""), "async must activate"),
+        ("Cargo.toml", (', "diesel-async?/postgres"', ""), "postgres must select only"),
+        (
+            "Cargo.toml",
+            ('"diesel-async?/sqlite"', '"diesel-async/sqlite"'),
+            "sqlite must select only",
+        ),
+        (
+            MIGRATION,
+            ('version = "0.3" }', 'version = "0.2" }'),
+            "migration contract changed",
+        ),
+        (
+            MIGRATION,
+            (
+                'version = "0.3", features = ["postgres"]',
+                'version = "0.3", features = ["sqlite"]',
+            ),
+            "migration contract changed",
+        ),
     ],
 )
-def test_package_activation(
-    documented_tree: Path, before: str, after: str, reason: str
+def test_feature_and_migration_contracts(
+    documented_tree: Path, source: str, change: tuple[str, str], reason: str
 ) -> None:
-    """Detect drift between documented defaults and the actual manifest.
+    """Reject changed package edges and inaccurate historical declarations.
 
     Parameters
     ----------
     documented_tree : Path
         Disposable copy of the shipped inputs.
-    before, after : str
+    source : str
+        Manifest or migration guide to corrupt.
+    change : tuple[str, str]
         Original declaration and its deliberate corruption.
     reason : str
         Expected diagnostic for the changed activation edge.
     """
     validate(documented_tree, lambda target: None)
-    manifest = documented_tree / "Cargo.toml"
+    before, after = change
+    manifest = documented_tree / source
     original = manifest.read_text(encoding="utf-8")
     assert original.count(before) == 1, "mutation must target one declaration"
     manifest.write_text(original.replace(before, after), encoding="utf-8")
