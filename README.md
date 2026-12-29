@@ -21,13 +21,13 @@ and async Diesel connections.
 
 ## Quick start
 
-Add the crate to your `Cargo.toml`:
+To try the beta once published, pin its exact version in your `Cargo.toml`.
 
 <!-- tested-example: readme-dependency -->
 ```toml
 [dependencies]
 diesel = { version = "2.4", default-features = false, features = ["postgres"] }
-diesel-cte-ext = { version = "0.4", default-features = false, features = [
+diesel-cte-ext = { version = "=0.4.0-beta1", default-features = false, features = [
     "postgres",
 ] }
 ```

@@ -456,8 +456,8 @@ separate build directory.
 The three fixtures are `sqlite-baseline`, `sqlite-bundled`, and
 `postgres-baseline`. Each declares an explicit resolver-2 workspace, no
 existing lockfile, no patches or dependency overrides, and no root
-dev-dependencies. The package dependency uses an exact `=0.4.0` version and
-only one backend feature. The bundled SQLite fixture also requires
+dev-dependencies. The package dependency uses an exact `=0.4.0-beta1` version
+and only one backend feature. The bundled SQLite fixture also requires
 `libsqlite3-sys = "~0.39.0"` with the `bundled` feature. For each fixture the
 script runs `cargo generate-lockfile` online, then asserts the normal graph from
 `cargo tree --locked --edges normal --format '{p}|{f}'`: Diesel must be 2.4.x

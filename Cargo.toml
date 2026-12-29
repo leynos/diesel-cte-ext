@@ -1,6 +1,6 @@
 [package]
 name = "diesel-cte-ext"
-version = "0.4.0"
+version = "0.4.0-beta1"
 edition = "2024"
 rust-version = "1.88"
 description = "Common Table Expressions for Diesel"
@@ -9,7 +9,7 @@ license = "ISC"
 authors = ["Payton McIntosh <pmcintosh@df12.net>"]
 homepage = "https://df12.studio/docs.html"
 repository = "https://github.com/leynos/diesel-cte-ext"
-keywords = ["diesel", "cte", "recusive", "with", "sql"]
+keywords = ["diesel", "cte", "recursive", "with", "sql"]
 categories = ["database"]
 # The downstream fixture workspaces are test-only and must not be packaged.
 exclude = ["tests/feature_isolation", "tests/packaged_consumer"]

@@ -31,7 +31,11 @@ def _tree(case: str) -> None:
         "postgres-baseline": "pq-sys v0.7.10|pkg-config",
     }
     backend = case.split("-")[0]
-    print(f"diesel-cte-ext v0.4.0|{backend}")
+    manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+    requirement = manifest["dependencies"]["diesel-cte-ext"]["version"]
+    if not requirement.startswith("="):
+        raise ValueError(f"consumer needs an exact version, got {requirement}")
+    print(f"diesel-cte-ext v{requirement[1:]}|{backend}")
     print(f"diesel v2.4.1|{backend}")
     print(native[case])
 

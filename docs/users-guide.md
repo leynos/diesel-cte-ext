@@ -55,14 +55,14 @@ dependency with that backend enabled. The examples below select the
 Use `default-features = false` with the backend you need. The published 0.3.0
 release predates this selection: it still enables both backends through
 `diesel-async`, so a `version = "0.3"` requirement can resolve to the old
-behaviour. The v0.4.0 release adds the independent features and the Diesel 2.4
-and Rust 1.88 requirement; before it is published, pin a validated revision of
-the release candidate. PostgreSQL-only:
+behaviour. The v0.4.0-beta1 prerelease requires Diesel 2.4 and Rust 1.88. Pin
+the beta explicitly once published. A plain `0.4` requirement excludes
+prereleases. The following example selects PostgreSQL only.
 
 <!-- tested-example: guide-postgres -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "0.4"
+version = "=0.4.0-beta1"
 default-features = false
 features = ["postgres"]
 ```
@@ -72,7 +72,7 @@ SQLite-only:
 <!-- tested-example: guide-sqlite -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "0.4"
+version = "=0.4.0-beta1"
 default-features = false
 features = ["sqlite"]
 ```
