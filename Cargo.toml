@@ -92,6 +92,34 @@ unexpected_cfgs = { level = "deny", check-cfg = ['cfg(coverage)'] }
 [lints.rustdoc]
 missing_crate_level_docs            = "deny"
 
+# What a fresh consumer of the published crate is checked with: see
+# "Consumer check" in docs/developers-guide.md.
+[package.metadata.df12.consumer]
+canary = "consumer/sqlite.rs"
+# The library needs a backend, so there is no build without the default ones.
+no-default-features = false
+# These apply to every set, so `diesel-async` is left out: it could switch on
+# Diesel features in the other sets and hide a gap. The async set therefore only
+# proves that the feature compiles. See https://github.com/leynos/shared-actions/issues/931
+dependencies = { diesel = { version = "2.4", default-features = false } }
+
+[[package.metadata.df12.consumer.feature-sets]]
+name = "sqlite"
+features = ["sqlite"]
+default-features = false
+
+[[package.metadata.df12.consumer.feature-sets]]
+name = "postgres"
+features = ["postgres"]
+default-features = false
+canary = "consumer/postgres.rs"
+
+[[package.metadata.df12.consumer.feature-sets]]
+name = "async-postgres"
+features = ["async", "postgres"]
+default-features = false
+canary = "consumer/postgres.rs"
+
 [features]
 default = ["sqlite", "postgres"]
 # A backend feature selects the Diesel backend for synchronous connections and,
