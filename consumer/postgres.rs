@@ -7,6 +7,14 @@
 //! packaged crate, at the declared `rust-version` and with freshly resolved
 //! dependencies, so it may use only the public API. It needs no network,
 //! credential or fixture, and fails by not compiling or by a failed assertion.
+//!
+//! A canary is a small program that uses the library as a new dependant would.
+//! This one is declared in `[package.metadata.df12.consumer]` in `Cargo.toml` and
+//! run by `.github/workflows/fresh-consumer.yml`; see "Consumer check" in
+//! `docs/developers-guide.md`.
+//!
+//! `black_box` keeps the compiler from discarding the function that is only
+//! referenced, so it is still compiled and linked.
 
 use diesel::{RunQueryDsl, dsl::sql, pg::PgConnection, sql_types::Integer};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};
