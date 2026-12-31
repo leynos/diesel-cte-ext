@@ -1,4 +1,12 @@
 //! Fresh-consumer canary: run a recursive CTE against an in-memory database.
+//!
+//! It covers the default and `sqlite` feature sets: the query is run on `SQLite`
+//! and its rows are checked.
+//!
+//! The `fresh-consumer` check builds this program in a new workspace, against the
+//! packaged crate, at the declared `rust-version` and with freshly resolved
+//! dependencies, so it may use only the public API. It needs no network,
+//! credential or fixture, and fails by not compiling or by a failed assertion.
 
 use diesel::{Connection, RunQueryDsl, dsl::sql, sql_types::Integer, sqlite::SqliteConnection};
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts};
