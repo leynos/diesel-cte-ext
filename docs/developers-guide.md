@@ -776,6 +776,20 @@ requires a nightly toolchain and this repository pins the stable `1.99.1`
 and no measurement was taken on `1.99.1`). Revisit if the repository moves to a
 nightly pin.
 
+## Consumer check
+
+`[package.metadata.df12.consumer]` in `Cargo.toml` declares how the crate is
+checked as a new dependant would use it: built from its packaged archive, at
+`rust-version`, with freshly resolved dependencies. The programs under
+`consumer/` are what the check builds and runs, one for each backend. They must
+use the public API and need no network, credential or fixture.
+
+The check is the `fresh-consumer` action in `leynos/shared-actions`; its README
+describes every key. CI runs it in `.github/workflows/fresh-consumer.yml`, on
+every pull request that changes more than documentation, and weekly, because a
+dependency's release can break a consumer with no change here. A failed weekly
+run raises an issue. The check is not required for merging.
+
 ## YAML lint
 
 `make lint` runs `make yamllint` and `make actionlint` as prerequisites.
