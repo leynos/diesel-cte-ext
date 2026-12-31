@@ -26,6 +26,10 @@ fn sequence(conn: &mut SqliteConnection) -> diesel::QueryResult<Vec<i32>> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut conn = SqliteConnection::establish(":memory:")?;
-    assert_eq!(sequence(&mut conn)?, [1, 2, 3, 4, 5]);
+    assert_eq!(
+        sequence(&mut conn)?,
+        [1, 2, 3, 4, 5],
+        "the recursive CTE must return 1 to 5 in order"
+    );
     Ok(())
 }
