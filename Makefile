@@ -1,7 +1,11 @@
-.PHONY: help all clean test test-postgres test-feature-isolation prepare-feature-isolation \
+.PHONY: prepare help all clean test test-postgres test-feature-isolation prepare-feature-isolation \
 	build release lint typecheck fmt check-fmt markdownlint nixie \
 	fetch-locked prepare-pg-worker prepare-nested-builds spelling \
 	test-prepare-pg-worker test-workflow-contracts interrogate test-packaged-consumer
+
+.DEFAULT_GOAL := build
+
+prepare: install-lading ## Install the locked development environment, offline first
 
 
 TARGET ?= libdiesel-cte-ext.rlib
@@ -43,6 +47,10 @@ WHITAKER ?= whitaker
 # that reports only `Git operation failed` for a Git source missing from the
 # cache is not retried online: warm the cache once with `uv tool run`.
 UV_GATE ?= python3 scripts/uv_gate.py
+UV ?= uv
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
@@ -222,7 +230,7 @@ package-crates: ## Verify the single crate from a clean checkout
 	RUSTFLAGS="$${RUSTFLAGS-}" $(CARGO) package --locked -p diesel-cte-ext
 
 install-lading: ## Install the pinned release tool before authentication
-	uv sync --python 3.14 --project tools/lading --locked
+	$(UV_GATE) prepare --python 3.14 --project tools/lading
 
 publish-check: install-lading ## Rehearse without uploading
 	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING) publish --workspace-root . --forbid-dirty \
