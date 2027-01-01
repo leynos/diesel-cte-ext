@@ -120,10 +120,12 @@ The observable outcome is that:
 
 ## Progress
 
-- [x] (2027-01-01) Renamed the branch to
-  `issue-269-release-hardening-for-v0-4-0-final-restore-safe-cte-statement-caching-and-consolidate-beta-qualification`,
-  pushed it over SSH, set the Lody session title and commented the Lody
-  session link on issue #269.
+- [x] (2027-01-01) Renamed the branch to the issue branch, pushed it over SSH,
+  set the Lody session title and commented the Lody session link on issue #269.
+
+  ```text
+  issue-269-release-hardening-for-v0-4-0-final-restore-safe-cte-statement-caching-and-consolidate-beta-qualification
+  ```
 - [x] (2027-01-01) Inspected Diesel 2.4.1 and `diesel-async` 0.10.1 sources:
   `StatementCacheKey::Sql { sql, bind_types }` is populated by `for_source` in
   both synchronous PostgreSQL and `diesel-async` PostgreSQL paths; SQLite
@@ -142,11 +144,12 @@ The observable outcome is that:
   `cargo test --locked --no-default-features --features sqlite,async --test
   sqlite_statement_cache`
   passed 7 tests.
-- [x] (2027-01-01) Milestone M1 commit gates passed sequentially: `make
-  check-fmt` (clean), `make lint` (passed; only the pre-existing `whitaker
-  --all` legacy command note), and `make test` (all targets passed, including
-  the trybuild UI suite). Logs are `/tmp/check-fmt-issue-269-...out`,
-  `/tmp/lint2-issue-269-...out`, and `/tmp/test-issue-269-...out`.
+- [x] (2027-01-01) Milestone M1 commit gates passed sequentially:
+      `make check-fmt` (clean), `make lint` (passed; only the pre-existing
+      `whitaker --all` legacy command note), and `make test` (all targets
+      passed, including
+      the trybuild UI suite). Logs are `/tmp/check-fmt-issue-269-...out`,
+      `/tmp/lint2-issue-269-...out`, and `/tmp/test-issue-269-...out`.
 - [ ] Milestone M2: port the PostgreSQL typed-projection regression and add a
   bounded, reproducible property test for typed CTE sequences on one connection
   (sync SQLite, PostgreSQL, async wrapper).
@@ -247,9 +250,11 @@ Steps:
      `AsyncPgConnection`;
    - an uncacheable constituent test confirming zero `CacheQuery` events and
      correct rows for raw `sql::<T>()` fragments.
-4. Run `make test-postgres`,
-   `cargo test --locked --no-default-features --features sqlite,async --test sqlite_statement_cache`,
-   and `make test`.
+4. Run `make test-postgres`, the focused SQLite cache test, and `make test`:
+
+   ```sh
+   cargo test --locked --no-default-features --features sqlite,async --test sqlite_statement_cache
+   ```
 
 Acceptance: tests fail with the beta1 blanket opt-out and with a simulated
 static query ID; all pass with the implementation.

@@ -14,7 +14,7 @@ use diesel::{
     sqlite::SqliteConnection,
 };
 use diesel_cte_ext::{CteParts, RecursiveCTEExt, RecursiveParts};
-use rstest::rstest;
+use rstest::{fixture, rstest};
 use std::error::Error;
 
 #[path = "statement_cache_support/recorder.rs"]
@@ -166,14 +166,21 @@ fn load_pairs(
     Ok(rows)
 }
 
-#[test]
-fn typed_with_cte_query_reuses_cached_statement() -> TestResult<()> {
+#[fixture]
+fn people_connection() -> TestResult<SqliteConnection> {
     let mut conn = SqliteConnection::establish(":memory:")?;
     conn.batch_execute(
         "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
          INSERT INTO people (id, age) VALUES (1, 30);",
     )?;
+    Ok(conn)
+}
 
+#[rstest]
+fn typed_with_cte_query_reuses_cached_statement(
+    people_connection: TestResult<SqliteConnection>,
+) -> TestResult<()> {
+    let mut conn = people_connection?;
     let recorder = CacheRecorder::new();
     conn.set_instrumentation(recorder.clone());
 
@@ -195,13 +202,11 @@ fn typed_with_cte_query_reuses_cached_statement() -> TestResult<()> {
     ensure_equal("query starts", &recorder.started_count(), &2)
 }
 
-#[test]
-fn typed_with_cte_queries_honour_their_runtime_column_lists() -> TestResult<()> {
-    let mut conn = SqliteConnection::establish(":memory:")?;
-    conn.batch_execute(
-        "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
-         INSERT INTO people (id, age) VALUES (1, 30);",
-    )?;
+#[rstest]
+fn typed_with_cte_queries_honour_their_runtime_column_lists(
+    people_connection: TestResult<SqliteConnection>,
+) -> TestResult<()> {
+    let mut conn = people_connection?;
 
     // `pairs (a, b)` binds id -> a, age -> b; `pairs (b, a)` binds id -> b, age -> a.
     ensure_equal(
