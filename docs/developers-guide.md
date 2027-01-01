@@ -91,6 +91,37 @@ query fragment renders it only for `diesel::pg::Pg`. SQLite does not support
 syntax. The backend gate therefore returns a query-builder error when
 `search_config` is present for any non-PostgreSQL backend.
 
+## Prepared-statement caching
+
+`WithCte` and `WithRecursive` report `QueryId = ()` with
+`HAS_STATIC_QUERY_ID = false`. Their rendered SQL depends on runtime data that
+the Rust type does not capture: the CTE name, the runtime column list, and, for
+recursive CTEs, whether the recursive term uses `UNION` or `UNION ALL`. Diesel
+must therefore never reuse a cached prepared statement merely because two
+queries share a Rust type.
+
+Diesel 2.4 and `diesel-async` 0.10 key dynamic queries by
+`StatementCacheKey::Sql { sql, bind_types }`. The rendered SQL string and the
+bound parameter SQL types are both part of the key, so two `WithCte` queries
+that render the same SQL with different bind types, such as an integer and a
+text parameter in the same position, receive separate cached statements. The
+SQLite backend supplies an empty bind-type list and keys on SQL alone. The
+extension does not add its own cache, cache key, or global state.
+
+`WithCte::walk_ast` leaves cacheability to its constituent fragments instead of
+calling `unsafe_to_cache_prepared()` itself. Typed fragments such as `Bound` and
+`SelectStatement` remain cacheable, while a fragment that marks itself unsafe,
+such as `SqlLiteral` from `diesel::dsl::sql`, still opts the whole statement
+out. The regression tests in `tests/sqlite_statement_cache.rs` and
+`tests/postgres_recursive_support/statement_cache*.rs` register Diesel's public
+`Instrumentation` on one real connection and count `CacheQuery` insertions and
+`StartQuery` executions. They cover SQLite and PostgreSQL, the
+`SyncConnectionWrapper<SqliteConnection>` and `AsyncPgConnection` wrappers,
+alternating runtime column lists, identical rendered SQL with distinct
+PostgreSQL bind types, uncacheable raw-SQL fragments, and fixed-seed bounded
+`proptest` sequences with a fresh-connection oracle. The decision is recorded in
+[ADR 0008](adrs/adr-0008-delegate-prepared-statement-cacheability.md).
+
 ## Python docstring coverage
 
 `make lint` first runs `make interrogate`. The target needs `uv` and `python3`
@@ -581,9 +612,12 @@ PostgreSQL integration tests use one shared embedded cluster per test process
 and create one template-cloned temporary database for each test. The shared
 cluster avoids repeated PostgreSQL bootstrap work, while each
 `TemporaryDatabase` keeps mutable database state isolated between tests. Tests
-call the documented `pgtestkit::fixtures::shared_cluster_handle` helper and use
-the `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
-re-exports.
+use the `tests/postgres_recursive.rs` `shared_cluster()` helper, which applies
+the documented `PG_MAX_CONNECTIONS` override through the injected environment
+so the shared cluster admits the parallel suite's temporary databases and
+administrative connections without mutating the process environment, and use the
+`pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
+re-exports. The default `pgtestkit` limit remains 20 for other callers.
 
 The fixture architecture is recorded in
 [ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the

@@ -19,11 +19,12 @@ for the trust boundary.
 ## Prepare and qualify
 
 Update the manifest, both lockfiles, exact consumer requirements, changelog,
-migration examples and prerelease notes. Run the developer gates in order with
-`make check-fmt`, `make lint`, `make test`, `make test-documentation-contracts`,
-`make test-feature-isolation`, `make test-prepare-pg-worker`,
-`make test-workflow-contracts`, `make markdownlint` and `make nixie`. Check the
-library with `cargo +1.88 check --lib --locked --all-features`.
+migration examples and release notes (`docs/releases/<version>.md`). Run the
+developer gates in order with `make check-fmt`, `make lint`, `make test`,
+`make test-documentation-contracts`, `make test-feature-isolation`,
+`make test-prepare-pg-worker`, `make test-workflow-contracts`,
+`make markdownlint` and `make nixie`. Check the library with
+`cargo +1.88 check --lib --locked --all-features`.
 
 See the [Lading settings](developers-guide.md#release-tooling) for staging and
 preflight behaviour.

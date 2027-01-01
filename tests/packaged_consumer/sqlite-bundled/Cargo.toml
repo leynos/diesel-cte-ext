@@ -13,7 +13,7 @@ publish = false
 
 [dependencies]
 diesel = { version = "~2.4.0", default-features = false, features = ["sqlite"] }
-diesel-cte-ext = { version = "=0.4.0-beta1", path = "../../..", default-features = false, features = [
+diesel-cte-ext = { version = "=0.4.0", path = "../../..", default-features = false, features = [
     "sqlite",
 ] }
 libsqlite3-sys = { version = "~0.39.0", features = ["bundled"] }

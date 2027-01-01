@@ -126,6 +126,7 @@ The observable outcome is that:
   ```text
   issue-269-release-hardening-for-v0-4-0-final-restore-safe-cte-statement-caching-and-consolidate-beta-qualification
   ```
+
 - [x] (2027-01-01) Inspected Diesel 2.4.1 and `diesel-async` 0.10.1 sources:
   `StatementCacheKey::Sql { sql, bind_types }` is populated by `for_source` in
   both synchronous PostgreSQL and `diesel-async` PostgreSQL paths; SQLite
@@ -181,10 +182,30 @@ The observable outcome is that:
   - M2 commit gates passed sequentially: `make check-fmt`, `make lint`
     (passed; only the pre-existing legacy `whitaker --all` note), and full
     `make test` after the connection-limit fix.
-- [ ] Milestone M3: update migration guide, release notes, changelog, README,
-  user guide and developer guide to v0.4.0 final, including the SQLite
-  static-linkage troubleshooting subsection and executable documentation
-  contracts.
+- [x] (2027-01-01) Milestone M3 implemented:
+  - Updated `docs/v0-4-0-migration-guide.md` to v0.4.0 final, added the SQLite
+    linkage troubleshooting subsection (system vs bundled, `libsqlite3-sys` /
+    `pkg-config` observed behaviour, `SQLITE3_NO_PKG_CONFIG=1` with
+    `SQLITE3_LIB_DIR` and `SQLITE3_STATIC=1`, verification with `ldd` /
+    `readelf` / build-script output, and RUSTSEC-2026-0459 bundled-copy advisory
+    scope), and updated the migration examples to `=0.4.0`.
+  - Updated `README.md`, `docs/users-guide.md`, `docs/developers-guide.md`
+    (including the prepared-statement caching contract, ADR 0008 reference and
+    raised-cluster connection-limit helper), `docs/releasing-crates.md`,
+    `CHANGELOG.md` (`[0.4.0]` preserving `[0.4.0-beta1]`), and added
+    `docs/releases/v0.4.0.md`.
+  - Added `docs/adrs/adr-0008-delegate-prepared-statement-cacheability.md` for
+    the runtime-cacheability decision without rewriting ADR-0004 / ADR-0006.
+  - Fast gates passed: `make check-fmt` (after `mdtablefix` wrapping),
+    `make markdownlint` (0 issues), `make spelling`, `make nixie`.
+  - `make test-documentation-contracts` passed: 21 maintained examples
+    validated, generated workspace and consumer examples built offline, and
+    the documentation-contracts test target reported 10 passed.
+  - Version metadata (`Cargo.toml`, `Cargo.lock`,
+    `tests/feature_isolation/Cargo.lock`
+    and the three packaged-consumer template exact requirements) is bumped to
+    `0.4.0` in the same working tree so the live dependency examples match the
+    final version.
 - [ ] Milestone M4: bump version metadata to `0.4.0`, regenerate lockfiles,
   extend packaged-consumer fixtures to five consumers including
   `default-features = false` plus `sqlite, async` and `postgres, async`, and
@@ -236,6 +257,19 @@ The observable outcome is that:
   a typed Diesel expression that renders the same SQL while binding different
   SQL types, and asserts the `CacheQuery` event count plus correct typed rows.
 
+- 2027-01-01: Keep the statement-cache decision in a dedicated ADR 0008 and a
+  developer-guide section rather than rewriting ADR-0004 or ADR-0006; those
+  accepted records retain their original decisions and ADR-0004 already points
+  to ADR-0006 for the later dependency change. The SQLite troubleshooting
+  subsection uses prose and inline code rather than a new fenced block so the
+  documentation-contract inventory stays at its existing 21 examples and
+  unregistered fences cannot drift.
+- 2027-01-01: Bump the manifest version to `0.4.0` before finalizing the
+  documentation examples because `documentation_contracts.manifests` accepts
+  `=0.4.0` only when the package version has no prerelease suffix. The version
+  bump and template requirement updates remain in the same working tree as the
+  M3 documentation so the executable contracts match final metadata.
+
 ## Context and orientation
 
 Key files:
@@ -258,8 +292,10 @@ Key files:
 - `scripts/documentation_contracts/*`,
   `scripts/test_documentation_contracts.py`: executable documentation contracts.
 - `docs/v0-4-0-migration-guide.md`, `docs/users-guide.md`,
-  `docs/developers-guide.md`, `docs/releases/v0.4.0-beta1.md`, `README.md`,
-  `CHANGELOG.md`, `docs/releasing-crates.md`.
+  `docs/developers-guide.md`, `docs/releases/v0.4.0-beta1.md`,
+  `docs/releases/v0.4.0.md`, `README.md`, `CHANGELOG.md`,
+  `docs/releasing-crates.md`,
+  `docs/adrs/adr-0008-delegate-prepared-statement-cacheability.md`.
 
 ## Milestones
 

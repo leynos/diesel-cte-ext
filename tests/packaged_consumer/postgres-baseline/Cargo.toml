@@ -13,6 +13,6 @@ publish = false
 
 [dependencies]
 diesel = { version = "~2.4.0", default-features = false, features = ["postgres"] }
-diesel-cte-ext = { version = "=0.4.0-beta1", path = "../../..", default-features = false, features = [
+diesel-cte-ext = { version = "=0.4.0", path = "../../..", default-features = false, features = [
     "postgres",
 ] }
