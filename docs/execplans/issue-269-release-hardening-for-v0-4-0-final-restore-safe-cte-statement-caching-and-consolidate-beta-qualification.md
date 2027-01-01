@@ -206,6 +206,15 @@ The observable outcome is that:
     and the three packaged-consumer template exact requirements) is bumped to
     `0.4.0` in the same working tree so the live dependency examples match the
     final version.
+  - CodeRabbit M3 review reported five minor documentation findings. All were
+    resolved: release notes now distinguish SQLite execution from the
+    PostgreSQL compile/render probe and name `make test-postgres` for live
+    PostgreSQL; the unsupported async qualification and run-specific resolved
+    versions were removed until M4 adds those consumers; the SQLite
+    troubleshooting section now records the `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`
+    override precedence and treats build-script output as authoritative; and
+    second-person phrasing was removed from the troubleshooting and common
+    error text.
 - [ ] Milestone M4: bump version metadata to `0.4.0`, regenerate lockfiles,
   extend packaged-consumer fixtures to five consumers including
   `default-features = false` plus `sqlite, async` and `postgres, async`, and

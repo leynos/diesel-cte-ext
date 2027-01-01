@@ -17,9 +17,9 @@ The rationale and rejected alternatives are in
 
 Pin `=0.4.0` for the migration trial. Regenerate the consumer lockfile and
 inspect the normal dependency tree for the selected backend. A synchronous
-consumer should resolve Diesel 2.4 without `diesel-async`. The packaged
-consumers with Diesel 2.4.1 resolved `libsqlite3-sys` 0.39.1 for bundled SQLite
-and 0.40.0 for system SQLite.
+consumer should resolve Diesel 2.4 without `diesel-async`. Keep the regenerated
+lockfile and the normal dependency tree as the record of the versions selected
+in that consumer's environment.
 
 ## Impact at a glance
 
@@ -128,16 +128,19 @@ decision.
 ## SQLite linkage troubleshooting
 
 Selecting the SQLite backend does not decide whether the build uses the bundled
-SQLite copy or an installed system library; the `bundled` feature on
-`libsqlite3-sys` does. With Diesel 2.4.1 and `libsqlite3-sys` 0.40.0, Diesel
-enables `bundled_bindings`, and without `libsqlite3-sys`'s `bundled` feature the
-`libsqlite3-sys` build script probes `pkg-config` for a sufficiently recent
-SQLite (3.45.3 or newer in the observed configuration) and links the system
-library. With `bundled`, `libsqlite3-sys` compiles its own SQLite copy instead.
-Inspect `cargo tree -e features -i libsqlite3-sys` and the generated
-`Cargo.lock` to confirm which path is active: a locked `libsqlite3-sys` without
-`bundled` is a system-library build, and selecting `libsqlite3-sys` 0.40.0
-alone does not change the SQLite source.
+SQLite copy or an installed system library; by default the `bundled` feature on
+`libsqlite3-sys` makes that choice. With Diesel 2.4.1 and `libsqlite3-sys`
+0.40.0, Diesel enables `bundled_bindings`, and without `libsqlite3-sys`'s
+`bundled` feature the `libsqlite3-sys` build script probes `pkg-config` for a
+sufficiently recent SQLite (3.45.3 or newer in the observed configuration) and
+links the system library. With `bundled`, `libsqlite3-sys` compiles its own
+SQLite copy instead. Explicit overrides take precedence: for example,
+`LIBSQLITE3_SYS_USE_PKG_CONFIG=1` selects the external-library path even when
+`bundled` is enabled. Inspect `cargo tree -e features -i libsqlite3-sys` and
+the generated `Cargo.lock` to see the declared features, and treat the build
+script output and resulting linkage as authoritative when any override is set.
+A locked `libsqlite3-sys` without `bundled` is a system-library build, and
+selecting `libsqlite3-sys` 0.40.0 alone does not change the SQLite source.
 
 Explicit static-archive selection is more configuration-dependent than the
 Cargo feature list suggests. On the host and toolchain where this was
@@ -157,7 +160,7 @@ To verify which library the finished binary actually uses, run `ldd` (or
 is a runtime dependency, and inspect the verbose build-script output for the
 final `rustc-link-lib` directive. `pkg-config --modversion sqlite3` reports
 only what the probe found, and the `sqlite3` command-line shell's version says
-nothing about the library linked into your binary.
+nothing about the library linked into the downstream binary.
 
 Consider the advisory scope when choosing between linkage paths.
 RUSTSEC-2026-0459 concerns the bundled SQLite copy shipped inside
@@ -168,8 +171,8 @@ SQLite release (3.54.0 for CVE-2026-119375, tracked by rusqlite issue #510 and
 pull request #2057), the exposure is to the system library version, and
 updating it belongs to the system distributor or consumer. `diesel-cte-ext`
 does not add a SQLite linkage workaround or change native dependency features;
-configure SQLite through your own manifest and build environment and patch the
-selected library through its normal distribution channel.
+configure SQLite through the consumer manifest and build environment and patch
+the selected library through its normal distribution channel.
 
 ## Migration checklist
 
@@ -188,7 +191,8 @@ selected library through its normal distribution channel.
   - **Fix:** Enabling `diesel-cte-ext`'s `async` feature does not make
     `diesel_async` importable by itself; it activates the dependency for the
     crate's own async implementations. Declare `diesel-async` as a direct
-    dependency in your manifest and keep `async` enabled on `diesel-cte-ext`.
+    dependency in the consumer manifest and keep `async` enabled on
+    `diesel-cte-ext`.
 - **Error:** `error: package 'diesel-cte-ext' does not have the feature
   'diesel-async'`
   - **Fix:** Replace `diesel-async` with `async` in the feature list.
@@ -200,9 +204,9 @@ selected library through its normal distribution channel.
   `SyncConnectionWrapper` missing after the upgrade
   - **Fix:** Upgrade the direct `diesel-async` dependency to 0.10 and keep the
     `async` feature alongside the backend feature.
-- **Symptom:** the binary links the system `libsqlite3.so` even though you set
-  `SQLITE3_LIB_DIR` and `SQLITE3_STATIC=1`, or you cannot tell which SQLite
-  library was linked.
+- **Symptom:** the binary links the system `libsqlite3.so` despite setting
+  `SQLITE3_LIB_DIR` and `SQLITE3_STATIC=1`, or the linked SQLite library is
+  unknown.
   - **Fix:** Verify the linkage with `ldd` or `readelf -d` and inspect the
     `rustc-link-lib` build-script output. On the host where this was
     investigated, adding `SQLITE3_NO_PKG_CONFIG=1` bypassed the `pkg-config`
