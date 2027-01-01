@@ -128,22 +128,20 @@ decision.
 ## SQLite linkage troubleshooting
 
 Selecting the SQLite backend does not decide whether the build uses the bundled
-SQLite copy or an installed system library; by default the `bundled` feature on
-`libsqlite3-sys` makes that choice. With Diesel 2.4.1 and `libsqlite3-sys`
-0.40.0, Diesel enables `bundled_bindings`, and without `libsqlite3-sys`'s
-`bundled` feature the `libsqlite3-sys` build script probes `pkg-config` for a
-sufficiently recent SQLite (3.45.3 or newer in the observed configuration) and
-links the system library. With `bundled`, `libsqlite3-sys` compiles its own
-SQLite copy instead. Explicit overrides take precedence: for example,
+SQLite copy or an installed system library. On non-Windows targets, the
+`bundled` feature on `libsqlite3-sys` selects between them by default: without
+`bundled`, the `libsqlite3-sys` build script probes `pkg-config` for a
+sufficiently recent SQLite (3.45.3 or newer in the consulted configuration) and
+links the system library; with `bundled`, it compiles its own SQLite copy. On
+Windows, `bundled-windows` compiles the bundled copy even when `bundled` is
+absent. Explicit overrides take precedence over these defaults:
 `LIBSQLITE3_SYS_USE_PKG_CONFIG=1` selects the external-library path even when
-`bundled` is enabled. Inspect `cargo tree -e features -i libsqlite3-sys` and
-the generated `Cargo.lock` to see the declared features, and treat the build
-script output and resulting linkage as authoritative when any override is set.
-A locked `libsqlite3-sys` without `bundled` selects the external-library path
-on non-Windows targets; on Windows, `bundled-windows` can compile the bundled
-SQLite copy even when `bundled` is absent, so check the target and enabled
-features before treating the build as a system-library build. Selecting
-`libsqlite3-sys` 0.40.0 alone does not change the SQLite source.
+`bundled` is enabled. With Diesel 2.4.1 and `libsqlite3-sys` 0.40.0, Diesel
+enables `bundled_bindings` regardless of which SQLite source is linked. Inspect
+`cargo tree -e features -i libsqlite3-sys` and the generated `Cargo.lock` to
+see the declared features, and treat the build-script output and resulting
+linkage as authoritative when any override is set. Selecting `libsqlite3-sys`
+0.40.0 alone does not change the SQLite source.
 
 Explicit static-archive selection is more configuration-dependent than the
 Cargo feature list suggests. On the host and toolchain where this was
