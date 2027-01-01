@@ -248,12 +248,6 @@ where
     Body: QueryFragment<DB>,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
-        // `WithCte` can render SQL identical to another query while carrying
-        // different bind SQL types in its fragments. Diesel's dynamic
-        // statement-cache key for such queries is SQL text only, so caching can
-        // reuse a prepared statement with mismatched parameter types.
-        out.unsafe_to_cache_prepared();
-
         out.push_sql("WITH ");
         out.push_identifier(self.cte_name)?;
         push_identifiers(&mut out, &self.columns)?;
@@ -269,9 +263,13 @@ where
 // capture (the CTE name and column list, plus the union kind for recursive
 // CTEs), so both CTE builders report a non-static identifier.
 //
-// For `WithCte`, SQL text alone is not enough to cache safely because distinct
-// queries can render the same SQL while binding different SQL types. Its
-// `walk_ast` therefore opts out of prepared-statement caching.
+// For a non-static query, the supported Diesel 2.4 line (and diesel-async 0.10)
+// uses `StatementCacheKey::Sql { sql, bind_types }` as the dynamic cache key, so
+// identical rendered SQL with different bind SQL types gets a distinct cache
+// entry. `WithCte::walk_ast` therefore leaves caching to its constituent
+// fragments: a fragment that marks itself unsafe to cache (such as
+// `SqlLiteral`) still opts the whole statement out, while typed fragments use
+// Diesel's normal dynamic cache.
 impl<DB, Cols, Cte, Body> QueryId for WithCte<DB, Cols, Cte, Body>
 where
     DB: Backend + 'static,

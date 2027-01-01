@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "postgres_recursive_support/search.rs"]
 mod search;
+#[path = "postgres_recursive_support/statement_cache.rs"]
+mod statement_cache;
 #[path = "postgres_recursive_support/timezone.rs"]
 mod timezone;
 

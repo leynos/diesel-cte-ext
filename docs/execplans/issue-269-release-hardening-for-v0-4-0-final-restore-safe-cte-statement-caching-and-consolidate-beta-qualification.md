@@ -1,0 +1,340 @@
+# Release hardening for v0.4.0 final
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & Discoveries`, `Decision log`,
+and `Outcomes & Retrospective` are updated as work proceeds.
+
+Status: IN PROGRESS
+
+## Purpose / big picture
+
+`diesel-cte-ext` 0.4.0-beta1 was adopted downstream by MXD with no production
+CTE call-site changes. The adoption exposed one narrow correctness-and-caching
+correction and an opportunity to keep the strongest downstream regression
+coverage upstream. This plan restores Diesel's normal prepared-statement
+caching for cacheable `WithCte` fragments while keeping both CTE builders'
+non-static query identity, ports the downstream typed-projection regressions
+into the extension's own embedded PostgreSQL suite, captures the SQLite linkage
+findings in the migration guide, and qualifies the exact v0.4.0 final release
+candidate with an extended packaged-consumer matrix.
+
+The observable outcome is that:
+
+- a typed, cacheable `WithCte` query executed repeatedly on one connection
+  reports a `CacheQuery` instrumentation event through Diesel's public
+  instrumentation, proving the statement is cached rather than bypassing the
+  cache as beta1 does;
+- the beta1 blanket `unsafe_to_cache_prepared()` call in
+  `WithCte::walk_ast` is removed, while a constituent `sql::<T>()` fragment
+  still disables caching and executes correctly;
+- alternating typed CTE projections and PostgreSQL bind-type distinctions are
+  covered on synchronous and asynchronous connections;
+- `make test-packaged-consumer` qualifies five fresh resolver-2 consumers
+  (system SQLite, bundled SQLite, PostgreSQL, SQLite plus `async`, PostgreSQL
+  plus `async`) against one exact candidate archive;
+- the migration guide, user guide, developer guide, release notes, changelog
+  and README describe v0.4.0 final, Diesel 2.4 / `diesel-async` 0.10, the
+  explicit `async` feature, independent backend selection, the Rust 1.88 MSRV
+  and the SQLite static-linkage troubleshooting;
+- a focused release-hardening pull request carries the change and a draft PR is
+  opened; publication remains a separate owner-authorized action.
+
+## Constraints
+
+- Follow `AGENTS.md`, `rust-router`, `rust-unit-testing`, `proptest`,
+  `python-router` and `hexagonal-architecture` guidance.
+- Keep the public CTE API unchanged. No new public type, function, feature or
+  dependency is added.
+- Keep `WithCte` and `WithRecursive` reporting `QueryId = ()` and
+  `HAS_STATIC_QUERY_ID = false`. Do not reintroduce type-based caching for
+  runtime-dependent SQL.
+- Do not invent a statement cache or a custom cache key in the extension. Rely
+  on Diesel's `StatementCacheKey::Sql { sql, bind_types }` contract.
+- Preserve `unsafe_to_cache_prepared()` propagation from constituent fragments.
+- Use Diesel's public instrumentation only, in tests. Register it before async
+  work and use the wrapper's delegated `set_instrumentation`.
+- Use real connections in tests: synchronous SQLite and PostgreSQL and the
+  asynchronous `SyncConnectionWrapper<SqliteConnection>` and
+  `AsyncPgConnection`. Keep inherently uncacheable raw-SQL rendering tests
+  separate from prepared-statement cache tests.
+- Keep every source file at or below 400 lines; split support modules and
+  provide module-level `//!` docs and custom assertion diagnostics.
+- Do not mutate process-wide environment or working directory in tests.
+  `clippy.toml` forbids `std::env::set_var`, `remove_var` and `set_current_dir`.
+- Do not edit `typos.toml` by hand; put narrow exceptions in
+  `typos.local.toml`.
+- Do not write tags, registry state or publication state. Do not modify the
+  publication workflow. Publication remains separate owner action.
+- Run formatting, format checks, lint and tests sequentially for this worktree.
+  Do not run concurrent Cargo gates in the same worktree. Log bulky output under
+  `/tmp`.
+- Delegate full commit-gate runs to `scrutineer` where practical; do not end the
+  turn until the PR is merged or an intractable impasse is reached.
+- Use `coderabbit review --agent` after each major milestone and clear findings
+  before moving on.
+- Keep historical material (completed ExecPlans, prerelease notes,
+  ADR-0004's original requirements text) intact. Amend ADRs rather than
+  rewriting their accepted decisions.
+- No performance claims from shared-host timings.
+
+## Tolerances (exception triggers)
+
+- Public API: any required public API change stops the work for review.
+- Caching contract: if execution evidence shows a backend-specific limitation
+  that makes removing the blanket opt-out unsafe, retain only the needed
+  restriction and document the evidence; do not force the removal.
+- Packaged consumer matrix: if the async PostgreSQL consumer cannot run against
+  an embedded cluster within the existing scripts without new external
+  services, record the evidence and keep the PostgreSQL execution probe
+  compiling and rendering unless a disposable PostgreSQL service is available.
+- PostgreSQL tests: if new embedded PostgreSQL tests fail for the same reason
+  after three corrective attempts, stop and document the evidence.
+- Build admission: a gate queued behind compile admission is not hung; wait
+  rather than cancelling, retrying or starting another build.
+- CodeRabbit rate limit: sleep with `vsleep` for `$(shuf -i 45-90 -n 1)`
+  minutes and retry.
+
+## Risks
+
+- Risk: removing `unsafe_to_cache_prepared()` could reintroduce the
+  bind-type mismatch that motivated it. Mitigation: the PostgreSQL bind-type
+  test and the alternating projection tests discriminate against both a static
+  query ID and a shared SQL-only key.
+- Risk: the `CacheQuery` instrumentation event fires on cache insertion, so a
+  repeat execution would not emit a second event. Mitigation: the reuse test
+  observes one event across two executions and confirms the repeated rows,
+  rather than counting events per execution.
+- Risk: the packaged-consumer async PostgreSQL fixture needs a server.
+  Mitigation: use a pinned disposable PostgreSQL container or recorded
+  compilation/rendering probe plus the existing embedded feature-isolation
+  suite, whichever the existing CI interface supports without new services.
+- Risk: regenerating `tests/feature_isolation/Cargo.lock` after the version
+  bump can drift unrelated transitive versions. Mitigation: regenerate with
+  locked root dependencies and inspect the diff; update only the package
+  version where possible.
+- Risk: local workflow-contract suite has a known host-only failure in
+  `build_footprint_test.py` under the host `build-limits-rustc` wrapper.
+  Mitigation: record it separately and rely on GitHub Actions for that case.
+- Risk: shared-host compile queue slows gates. Mitigation: allow generous
+  timeouts; keep gates sequential.
+
+## Progress
+
+- [x] (2027-01-01) Renamed the branch to
+  `issue-269-release-hardening-for-v0-4-0-final-restore-safe-cte-statement-caching-and-consolidate-beta-qualification`,
+  pushed it over SSH, set the Lody session title and commented the Lody
+  session link on issue #269.
+- [x] (2027-01-01) Inspected Diesel 2.4.1 and `diesel-async` 0.10.1 sources:
+  `StatementCacheKey::Sql { sql, bind_types }` is populated by `for_source` in
+  both synchronous PostgreSQL and `diesel-async` PostgreSQL paths; SQLite
+  passes an empty `bind_types`; `CacheQuery` is emitted when a statement is
+  inserted into the cache. The beta1 blanket opt-out therefore bypasses caching
+  unnecessarily for cacheable fragments.
+- [x] (2027-01-01) Read MXD's PostgreSQL and SQLite statement-cache tests and
+  postmortem at the referenced revision for porting and migration guidance.
+- [x] (2027-01-01) Milestone M1 implemented: removed the blanket
+  `unsafe_to_cache_prepared()` from `WithCte::walk_ast`, documented Diesel's
+  `StatementCacheKey::Sql { sql, bind_types }` contract, and added SQLite
+  sync/async cache-reuse, raw-SQL bypass, PostgreSQL projection alternation,
+  PostgreSQL identical-SQL distinct-bind-type, and PostgreSQL/async bind-type
+  tests. Red control: beta1 recorded 0 `CacheQuery` events; green records 1
+  insertion for two executions. `make test-postgres` passed 24 tests;
+  `cargo test --locked --no-default-features --features sqlite,async --test
+  sqlite_statement_cache`
+  passed 7 tests.
+- [x] (2027-01-01) Milestone M1 commit gates passed sequentially: `make
+  check-fmt` (clean), `make lint` (passed; only the pre-existing `whitaker
+  --all` legacy command note), and `make test` (all targets passed, including
+  the trybuild UI suite). Logs are `/tmp/check-fmt-issue-269-...out`,
+  `/tmp/lint2-issue-269-...out`, and `/tmp/test-issue-269-...out`.
+- [ ] Milestone M2: port the PostgreSQL typed-projection regression and add a
+  bounded, reproducible property test for typed CTE sequences on one connection
+  (sync SQLite, PostgreSQL, async wrapper).
+- [ ] Milestone M3: update migration guide, release notes, changelog, README,
+  user guide and developer guide to v0.4.0 final, including the SQLite
+  static-linkage troubleshooting subsection and executable documentation
+  contracts.
+- [ ] Milestone M4: bump version metadata to `0.4.0`, regenerate lockfiles,
+  extend packaged-consumer fixtures to five consumers including
+  `default-features = false` plus `sqlite, async` and `postgres, async`, and
+  update scripts and workflow contract tests.
+- [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,
+  babysit to equilibrium and squash-merge.
+
+## Surprises & discoveries
+
+- Diesel 2.4.1's `StatementCacheKey::Sql` contains both `sql` and `bind_types`.
+  The beta1 comment claiming SQL-text-only keying is incorrect for the
+  supported Diesel line.
+- Diesel's `CacheQuery` instrumentation event is emitted when a statement is
+  *inserted* into the statement cache, and the `cached_statement_non_generic`
+  callback is reused on later lookups without emitting a second `CacheQuery`
+  event. A cache-reuse test must therefore expect one event on first execution
+  and none on the repeat, while checking rows on both executions.
+- `SqlLiteral` (`diesel::dsl::sql`) calls `unsafe_to_cache_prepared()` in
+  `walk_ast`, so raw-SQL CTE tests remain intentionally uncacheable.
+- The packaged-consumer fixtures currently cover three synchronous cases.
+  Adding async cases requires new fixture templates and checking that the
+  single-backend async graph contains `diesel-async`, `tokio` and
+  `tokio-postgres` (PostgreSQL) or the SQLite sync wrapper stack, while not
+  containing the other backend.
+- PostgreSQL execution from a fresh packaged consumer is non-trivial because
+  the repository's PostgreSQL tests use embedded `pgtestkit`; a disposable
+  PostgreSQL container/service or a compile-and-render probe is the practical
+  boundary. This plan uses a compile-and-render probe for PostgreSQL unless a
+  disposable service is available.
+
+## Decision log
+
+- 2027-01-01: Treat the PostgreSQL bind-type acceptance criterion as requiring
+  two typed `WithCte` queries with identical rendered SQL but distinct SQL
+  types for the same placeholder. Diesel's `select(sql).bind` marks the
+  fragment unsafe to cache, so it cannot satisfy the criterion. The design uses
+  a typed Diesel expression that renders the same SQL while binding different
+  SQL types, and asserts the `CacheQuery` event count plus correct typed rows.
+
+## Context and orientation
+
+Key files:
+
+- `src/cte.rs`: `WithCte::walk_ast` currently calls
+  `out.unsafe_to_cache_prepared()` unconditionally (lines 250-264) with an
+  incorrect SQL-text-only comment. `WithCte` and `WithRecursive` both have
+  `HAS_STATIC_QUERY_ID = false`.
+- `tests/sqlite_statement_cache.rs`: existing typed and raw-SQL SQLite cache
+  tests.
+- `tests/sqlite_recursive.rs`: recursive, UNION/UNION ALL and async SQLite
+  tests.
+- `tests/postgres_recursive.rs` and `tests/postgres_recursive_support/*.rs`:
+  embedded PostgreSQL tests using `pgtestkit::fixtures::shared_cluster_handle`
+  and template-cloned temporary databases.
+- `tests/search_sql_properties.rs`: proptest rendering example.
+- `scripts/test_packaged_consumer.py`, `scripts/packaged_consumer_*.py`,
+  `tests/packaged_consumer/*`: packaged-consumer qualification gate.
+- `tests/feature_isolation/*`: locked feature-isolation fixtures and harness.
+- `scripts/documentation_contracts/*`,
+  `scripts/test_documentation_contracts.py`: executable documentation contracts.
+- `docs/v0-4-0-migration-guide.md`, `docs/users-guide.md`,
+  `docs/developers-guide.md`, `docs/releases/v0.4.0-beta1.md`, `README.md`,
+  `CHANGELOG.md`, `docs/releasing-crates.md`.
+
+## Milestones
+
+### M1: Restore safe dynamic caching
+
+Goal: remove the blanket opt-out while retaining non-static query identity and
+documenting the supported Diesel contract.
+
+Steps:
+
+1. Red: add a cache-reuse test that registers a `CacheQuery`-recording
+   instrumentation on one synchronous SQLite connection, runs a typed cacheable
+   `WithCte` query twice, asserts both executions return the expected rows and
+   that exactly one `CacheQuery` event is recorded. Run it against beta1 and
+   confirm it fails with zero events.
+2. Green: edit `src/cte.rs` to remove `out.unsafe_to_cache_prepared()` from
+   `WithCte::walk_ast`, update the comments to state the Diesel
+   `StatementCacheKey::Sql { sql, bind_types }` contract and that constituent
+   fragments control cacheability, and re-run the test.
+3. Add:
+   - SQLite alternating typed CTE projections A, B, A with expected swapped
+     rows;
+   - PostgreSQL alternating typed CTE projections on the embedded cluster;
+   - PostgreSQL identical-SQL distinct-bind-type typed CTE pair on one
+     connection, verifying rendered SQL equality, distinct bind metadata,
+     correct typed results and non-reuse of incompatible prepared statements;
+   - async cache-reuse tests for `SyncConnectionWrapper<SqliteConnection>` and
+     `AsyncPgConnection`;
+   - an uncacheable constituent test confirming zero `CacheQuery` events and
+     correct rows for raw `sql::<T>()` fragments.
+4. Run `make test-postgres`,
+   `cargo test --locked --no-default-features --features sqlite,async --test sqlite_statement_cache`,
+   and `make test`.
+
+Acceptance: tests fail with the beta1 blanket opt-out and with a simulated
+static query ID; all pass with the implementation.
+
+### M2: Consolidate regression coverage upstream
+
+Steps:
+
+1. Port the substance of MXD's PostgreSQL typed-projection regression into
+   `tests/postgres_recursive_support/statement_cache.rs` and wire it through
+   `tests/postgres_recursive.rs`.
+2. Add a bounded `proptest` with fixed seed over sequences of typed CTE
+   operations on one connection, explicit expected results and a fresh
+   connection oracle, varying runtime column order.
+3. Keep existing recursive, UNION/UNION ALL, SEARCH, feature-isolation and
+   async behaviour intact.
+
+Acceptance: `make test-postgres` lists the new tests; property cases are
+reproducible and shrinkable.
+
+### M3: Documentation for v0.4.0 final
+
+Steps:
+
+1. Add SQLite linkage troubleshooting to `docs/v0-4-0-migration-guide.md`,
+   qualifying host/configuration dependence and documenting
+   `SQLITE3_NO_PKG_CONFIG=1`.
+2. Update migration guide, user guide, developer guide, README, release notes
+   (`docs/releases/v0.4.0.md`), changelog and maintained dependency examples to
+   v0.4.0 final while preserving prerelease history.
+3. Update documentation contract registry if version forms change; run
+   `make test-documentation-contracts`, `make check-fmt`, `make markdownlint`,
+   `make spelling`, `make nixie`.
+
+### M4: Version metadata and packaged-consumer extension
+
+Steps:
+
+1. Set `Cargo.toml` version to `0.4.0`; regenerate root and feature-isolation
+   lockfiles; update fixture exact requirements to `=0.4.0`.
+2. Extend `scripts/packaged_consumer_*.py` and `tests/packaged_consumer/` with
+   `sqlite-async` and `postgres-async` fresh unlocked consumers using
+   `default-features = false` and `features = ["sqlite", "async"]` or
+   `["postgres", "async"]`; verify one compatible Diesel 2.4 / diesel-async
+   0.10 family, no cross-backend leak, synchronous graphs omit async, and each
+   selected connection path executes a minimal CTE.
+3. Update workflow contract tests and fake Cargo launcher.
+
+Acceptance: `make test-workflow-contracts`, `make test-feature-isolation`,
+`make test-packaged-consumer`, and Rust 1.88 library check pass.
+
+### M5: Final qualification and delivery
+
+Steps:
+
+1. Run full gates sequentially and capture evidence under `/tmp`.
+2. Run `coderabbit review --agent`; clear concerns.
+3. Commit, push, open a draft PR referencing issue #269 and the Lody session.
+4. Babysit CI and CodeRabbit; squash-merge when at equilibrium, or report an
+   intractable impasse.
+
+## Verification plan
+
+- Invariant V1: `WithCte` and `WithRecursive` both report
+  `HAS_STATIC_QUERY_ID == false`. Verified by unit test and compile-time
+  constants.
+- Invariant V2: a cacheable typed `WithCte` query is inserted into Diesel's
+  statement cache once and reused. Verified by `CacheQuery` instrumentation
+  count (one on first execution, none on repeat) plus row assertions; negative
+  control is the beta1 blanket opt-out (zero events).
+- Invariant V3: alternating runtime projections never reuse the wrong cached
+  statement. Verified by A, B, A sequences on SQLite and PostgreSQL; negative
+  control is a static query ID implementation.
+- Invariant V4: identical rendered SQL with distinct bind SQL types on
+  PostgreSQL is cached under distinct keys. Verified by comparing rendered SQL
+  text, checking distinct `PgTypeMetadata` bind types through execution and
+  cache-event counts, and asserting correct typed results.
+- Invariant V5: uncacheable constituent fragments still bypass the cache.
+  Verified by zero `CacheQuery` events with raw `sql::<T>()`.
+- Invariant V6: async paths behave identically through
+  `SyncConnectionWrapper<SqliteConnection>` and `AsyncPgConnection`.
+- Axioms: Diesel 2.4.1 and `diesel-async` 0.10.1 are external contracts; the
+  tests observe their public instrumentation and execution behaviour rather
+  than internal cache implementation.
+
+## Outcomes & Retrospective
+
+Pending.

@@ -17,6 +17,11 @@ use diesel_cte_ext::{CteParts, RecursiveCTEExt, RecursiveParts};
 use rstest::rstest;
 use std::error::Error;
 
+#[path = "statement_cache_support/recorder.rs"]
+mod recorder;
+
+use recorder::CacheRecorder;
+
 type TestResult<T> = Result<T, Box<dyn Error>>;
 
 fn ensure_equal<T>(context: &'static str, actual: &T, expected: &T) -> TestResult<()>
@@ -162,6 +167,35 @@ fn load_pairs(
 }
 
 #[test]
+fn typed_with_cte_query_reuses_cached_statement() -> TestResult<()> {
+    let mut conn = SqliteConnection::establish(":memory:")?;
+    conn.batch_execute(
+        "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
+         INSERT INTO people (id, age) VALUES (1, 30);",
+    )?;
+
+    let recorder = CacheRecorder::new();
+    conn.set_instrumentation(recorder.clone());
+
+    ensure_equal(
+        "first execution",
+        &load_pairs(&mut conn, &["a", "b"])?,
+        &vec![(1, 30)],
+    )?;
+    ensure_equal(
+        "second execution",
+        &load_pairs(&mut conn, &["a", "b"])?,
+        &vec![(1, 30)],
+    )?;
+    ensure_equal(
+        "cache insertions for two executions of one query",
+        &recorder.cached_sql().len(),
+        &1,
+    )?;
+    ensure_equal("query starts", &recorder.started_count(), &2)
+}
+
+#[test]
 fn typed_with_cte_queries_honour_their_runtime_column_lists() -> TestResult<()> {
     let mut conn = SqliteConnection::establish(":memory:")?;
     conn.batch_execute(
@@ -183,6 +217,31 @@ fn typed_with_cte_queries_honour_their_runtime_column_lists() -> TestResult<()> 
     )
 }
 
+#[test]
+fn uncacheable_with_cte_fragments_bypass_cache_on_sqlite() -> TestResult<()> {
+    let mut conn = SqliteConnection::establish(":memory:")?;
+    let recorder = CacheRecorder::new();
+    conn.set_instrumentation(recorder.clone());
+    let spec = CteSpec {
+        name: "seed",
+        columns: &["n"],
+        cte: "SELECT 1",
+        body: "SELECT n FROM seed",
+    };
+    ensure_equal("raw CTE row", &load_cte(&mut conn, &spec)?, &vec![1])?;
+    ensure_equal("raw CTE row repeat", &load_cte(&mut conn, &spec)?, &vec![1])?;
+    ensure_equal(
+        "raw recursive rows",
+        &load_recursive(&mut conn, 2)?,
+        &vec![1, 2],
+    )?;
+    ensure_equal(
+        "cache insertions for raw-SQL fragments",
+        &recorder.cached_sql().len(),
+        &0,
+    )
+}
+
 #[rstest]
 #[case::different_fragment_text(cte_fragment_text_case())]
 #[case::different_names_and_columns(cte_name_and_column_case())]
@@ -200,4 +259,58 @@ fn with_recursive_queries_with_different_fragment_text_render_their_own_sql() ->
         &load_recursive(&mut conn, 4)?,
         &vec![1, 2, 3, 4],
     )
+}
+
+#[cfg(feature = "async")]
+mod async_sqlite {
+    //! Async cache-reuse tests through `SyncConnectionWrapper`.
+
+    use super::*;
+    use diesel_async::{
+        AsyncConnection, RunQueryDsl as AsyncRunQueryDsl, SimpleAsyncConnection,
+        sync_connection_wrapper::SyncConnectionWrapper,
+    };
+
+    async fn load_pairs_async(
+        conn: &mut SyncConnectionWrapper<SqliteConnection>,
+        columns: &'static [&'static str],
+    ) -> diesel::QueryResult<Vec<(i32, i32)>> {
+        AsyncRunQueryDsl::load(
+            conn.with_cte(
+                "pairs",
+                columns,
+                CteParts::new(
+                    people::table.select((people::id, people::age)),
+                    pairs::table.select((pairs::a, pairs::b)),
+                ),
+            ),
+            conn,
+        )
+        .await
+    }
+
+    #[test]
+    fn async_typed_with_cte_reuses_cached_statement_on_sqlite() -> TestResult<()> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let mut conn = SyncConnectionWrapper::<SqliteConnection>::establish(":memory:").await?;
+            conn.batch_execute(
+                "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
+                 INSERT INTO people (id, age) VALUES (1, 30);",
+            )
+            .await?;
+            let recorder = CacheRecorder::new();
+            conn.set_instrumentation(recorder.clone());
+
+            let first = load_pairs_async(&mut conn, &["a", "b"]).await?;
+            let second = load_pairs_async(&mut conn, &["a", "b"]).await?;
+            ensure_equal("async rows", &first, &vec![(1, 30)])?;
+            ensure_equal("async repeat rows", &second, &vec![(1, 30)])?;
+            ensure_equal("async cache insertions", &recorder.cached_sql().len(), &1)?;
+            ensure_equal("async query starts", &recorder.started_count(), &2)
+        })
+    }
 }
