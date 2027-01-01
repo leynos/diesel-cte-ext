@@ -19,14 +19,16 @@ use diesel_async::{
 };
 use diesel_cte_ext::{CteParts, RecursiveCTEExt};
 use pgtestkit::TemporaryDatabase;
-use pgtestkit::fixtures::shared_cluster_handle;
 use rstest::{fixture, rstest};
 
 use super::{TestResult, templated_database};
 
+#[path = "../statement_cache_support/projection.rs"]
+mod projection;
 #[path = "../statement_cache_support/recorder.rs"]
 mod recorder;
 
+use projection::{FORWARD_COLUMNS, SWAPPED_COLUMNS, expected_projection};
 use recorder::CacheRecorder;
 
 const PEOPLE_DDL: &str = "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
@@ -36,9 +38,6 @@ const CTE_OUT_SQL: &str =
     "WITH \"cte_out\" (\"v\") AS (SELECT $1) SELECT \"cte_out\".\"v\" FROM \"cte_out\"";
 
 type ProjectedRows = Vec<(i32, i32)>;
-
-const FORWARD_COLUMNS: &[&str] = &["a", "b"];
-const SWAPPED_COLUMNS: &[&str] = &["b", "a"];
 
 table! {
     people (id) {
@@ -93,14 +92,6 @@ fn rendered_sql<Q: QueryFragment<Pg>>(query: &Q) -> String {
     }
 }
 
-fn expected_projection(columns: &[&str]) -> ProjectedRows {
-    if columns == FORWARD_COLUMNS {
-        vec![(1, 30)]
-    } else {
-        vec![(30, 1)]
-    }
-}
-
 fn load_pairs(
     conn: &mut diesel::pg::PgConnection,
     columns: &'static [&'static str],
@@ -121,7 +112,7 @@ fn load_pairs(
 
 #[fixture]
 fn seeded_connection() -> TestResult<(diesel::pg::PgConnection, TemporaryDatabase, CacheRecorder)> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = crate::shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
     conn.batch_execute(PEOPLE_DDL)?;
@@ -170,9 +161,14 @@ fn typed_with_cte_projections_honour_runtime_column_lists_on_postgres(
     seeded_connection: TestResult<(diesel::pg::PgConnection, TemporaryDatabase, CacheRecorder)>,
 ) -> TestResult<()> {
     let (mut conn, _temp_db, recorder) = seeded_connection?;
-    for (index, columns) in [FORWARD_COLUMNS, SWAPPED_COLUMNS, FORWARD_COLUMNS]
-        .into_iter()
-        .enumerate()
+    for (index, columns) in [
+        FORWARD_COLUMNS,
+        SWAPPED_COLUMNS,
+        FORWARD_COLUMNS,
+        SWAPPED_COLUMNS,
+    ]
+    .into_iter()
+    .enumerate()
     {
         let rows = load_pairs(&mut conn, columns)?;
         ensure_equal(
@@ -187,7 +183,7 @@ fn typed_with_cte_projections_honour_runtime_column_lists_on_postgres(
         &recorder.cached_sql().len(),
         &2,
     )?;
-    ensure_equal("projection query starts", &recorder.started_count(), &3)
+    ensure_equal("projection query starts", &recorder.started_count(), &4)
 }
 
 #[rstest]
@@ -277,6 +273,9 @@ fn uncacheable_with_cte_fragments_bypass_cache_on_postgres(
         &0,
     )
 }
+
+#[path = "statement_cache_properties.rs"]
+mod properties;
 
 #[cfg(feature = "async")]
 #[path = "statement_cache_async.rs"]

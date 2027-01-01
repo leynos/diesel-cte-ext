@@ -150,9 +150,33 @@ The observable outcome is that:
       passed, including
       the trybuild UI suite). Logs are `/tmp/check-fmt-issue-269-...out`,
       `/tmp/lint2-issue-269-...out`, and `/tmp/test-issue-269-...out`.
-- [ ] Milestone M2: port the PostgreSQL typed-projection regression and add a
-  bounded, reproducible property test for typed CTE sequences on one connection
-  (sync SQLite, PostgreSQL, async wrapper).
+- [x] (2027-01-01) Milestone M2 implemented:
+  - Ported MXD's PostgreSQL typed-projection regression as
+    `statement_cache::typed_with_cte_projections_honour_runtime_column_lists_on_postgres`
+    in `tests/postgres_recursive_support/statement_cache.rs`, exercising the
+    A/B/A/B runtime column lists through the real typed Diesel DSL and shared
+    projection helpers.
+  - Added shared strategy module `tests/statement_cache_support/projection.rs`
+    (forward/swapped columns, explicit expected projection, bounded sequence
+    strategy) and seeded bounded `proptest` properties:
+    `tests/statement_cache_support/sqlite_properties.rs` (`cases: 24`, seed
+    `0x905`, up to 8 steps, shared in-memory URI fresh-connection oracle,
+    cache-insertion and query-start assertions) and
+    `tests/postgres_recursive_support/statement_cache_properties.rs`
+    (`cases: 16`, seed `0x905`, up to 6 steps, template-cloned database with a
+    fresh connection oracle per step).
+  - Kept recursive, UNION/UNION ALL, SEARCH, feature-isolation and async tests
+    intact; both property tests are fixed-seed, bounded and shrinkable.
+  - Raised the embedded cluster connection limit through
+    `fixtures::injected_env_with([("PG_MAX_CONNECTIONS", Some("100"))])` in a
+    single `shared_cluster()` helper after the default 20-connection cluster
+    exhausted during parallel `make test` with the added PostgreSQL tests.
+  - Focused results: SQLite cache test 8 passed (including the property);
+    PostgreSQL lane 25 passed, repeated three times in default parallel mode
+    after the connection-limit fix.
+  - M2 commit gates passed sequentially: `make check-fmt`, `make lint`
+    (passed; only the pre-existing legacy `whitaker --all` note), and full
+    `make test` after the connection-limit fix.
 - [ ] Milestone M3: update migration guide, release notes, changelog, README,
   user guide and developer guide to v0.4.0 final, including the SQLite
   static-linkage troubleshooting subsection and executable documentation
@@ -186,6 +210,14 @@ The observable outcome is that:
   PostgreSQL container/service or a compile-and-render probe is the practical
   boundary. This plan uses a compile-and-render probe for PostgreSQL unless a
   disposable service is available.
+- `pgtestkit` defaults `max_connections` to 20. With the added PostgreSQL
+  tests (now 25 parallel test cases plus admin connections used to clone and
+  drop template databases), the existing PostgreSQL lane failed with
+  `FATAL: sorry, too many clients already`, including in unrelated recursive
+  and timezone tests. Using
+  `shared_cluster_handle_in(injected_env_with([("PG_MAX_CONNECTIONS", Some("100"))]))`
+  avoids changing the process environment and fixes the suite; the default 20
+  is retained for anyone calling `shared_cluster_handle` directly.
 
 ## Decision log
 

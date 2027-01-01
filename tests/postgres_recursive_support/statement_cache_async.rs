@@ -13,7 +13,7 @@ fn runtime() -> TestResult<tokio::runtime::Runtime> {
 }
 
 fn async_database() -> TestResult<TemporaryDatabase> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = crate::shared_cluster()?;
     Ok(templated_database(cluster)?)
 }
 

@@ -17,6 +17,12 @@ use diesel_cte_ext::{CteParts, RecursiveCTEExt, RecursiveParts};
 use rstest::{fixture, rstest};
 use std::error::Error;
 
+#[path = "statement_cache_support/projection.rs"]
+mod projection;
+
+#[path = "statement_cache_support/sqlite_properties.rs"]
+mod properties;
+
 #[path = "statement_cache_support/recorder.rs"]
 mod recorder;
 

@@ -10,7 +10,6 @@ use diesel::{
     sql_types::{Integer, Nullable},
 };
 use diesel_cte_ext::{RecursiveCTEExt, RecursiveParts, SearchStyle};
-use pgtestkit::fixtures::shared_cluster_handle;
 use proptest::{
     prelude::*,
     test_runner::{Config, TestCaseError},
@@ -27,7 +26,7 @@ fn recursive_search_order_uses_postgres_search_clause(
     #[case] style: SearchStyle,
     #[case] expected: &[i32],
 ) -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = crate::shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
     create_search_tree_fixture(&mut conn)?;
@@ -124,7 +123,7 @@ fn generated_search_tree() -> impl Strategy<Value = Vec<(i32, Option<i32>)>> {
 }
 
 fn verify_generated_tree_order(nodes: &[(i32, Option<i32>)]) -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = crate::shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
     replace_search_tree_fixture(&mut conn, nodes)?;
