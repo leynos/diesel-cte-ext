@@ -905,3 +905,21 @@ The announcement job passes the tag and candidate directory to
 draft if needed, setting `--prerelease` for hyphenated tags. It generates
 `SHA256SUMS`, uploads the archive, checksums and identity with `--clobber` to
 the draft, then makes the draft public.
+
+## Running uv through the helper
+
+Every `uv` call in the Makefile goes through `scripts/uv_gate.py`, a copy of
+the helper in
+[shared-actions](https://github.com/leynos/shared-actions/tree/main/uv_gate),
+with one exception, which does not use the helper: the spelling baseline
+requires typos-config-builder at a release tag to be called directly. The
+helper cleans the environment, uses the global uv cache, runs offline first,
+and goes online at most once, only when uv proves a cache entry, a managed
+Python or a Git source is missing. The copy is vendored byte for byte and is
+never edited in place: the concordat `uv-gate-baseline` rule audits its digest,
+so the repository's file-length and scripting-stack conventions do not apply to
+it, and Ruff excludes it. `make prepare` installs the locked environment, and
+every gate that runs the project depends on it. A caller's `UV=/path/to/uv` is
+honoured by putting that uv's directory on `PATH`, so the executable must be
+named `uv`. A Git-sourced tool that is not cached yet needs uv 0.11.28 or
+newer; with an older uv, running the tool once with `uvx` warms the cache.
