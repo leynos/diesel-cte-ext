@@ -139,8 +139,11 @@ SQLite copy instead. Explicit overrides take precedence: for example,
 `bundled` is enabled. Inspect `cargo tree -e features -i libsqlite3-sys` and
 the generated `Cargo.lock` to see the declared features, and treat the build
 script output and resulting linkage as authoritative when any override is set.
-A locked `libsqlite3-sys` without `bundled` is a system-library build, and
-selecting `libsqlite3-sys` 0.40.0 alone does not change the SQLite source.
+A locked `libsqlite3-sys` without `bundled` selects the external-library path
+on non-Windows targets; on Windows, `bundled-windows` can compile the bundled
+SQLite copy even when `bundled` is absent, so check the target and enabled
+features before treating the build as a system-library build. Selecting
+`libsqlite3-sys` 0.40.0 alone does not change the SQLite source.
 
 Explicit static-archive selection is more configuration-dependent than the
 Cargo feature list suggests. On the host and toolchain where this was
