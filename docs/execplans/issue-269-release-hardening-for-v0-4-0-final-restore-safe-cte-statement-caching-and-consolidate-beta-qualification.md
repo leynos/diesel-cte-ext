@@ -151,8 +151,12 @@ The observable outcome is that:
       the trybuild UI suite). Logs are `/tmp/check-fmt-issue-269-...out`,
       `/tmp/lint2-issue-269-...out`, and `/tmp/test-issue-269-...out`.
 - [x] (2027-01-01) Milestone M2 implemented:
-  - Ported MXD's PostgreSQL typed-projection regression as
-    `statement_cache::typed_with_cte_projections_honour_runtime_column_lists_on_postgres`
+  - Ported MXD's PostgreSQL typed-projection regression as:
+
+    ```text
+    statement_cache::typed_with_cte_projections_honour_runtime_column_lists_on_postgres
+    ```
+
     in `tests/postgres_recursive_support/statement_cache.rs`, exercising the
     A/B/A/B runtime column lists through the real typed Diesel DSL and shared
     projection helpers.
@@ -214,8 +218,12 @@ The observable outcome is that:
   tests (now 25 parallel test cases plus admin connections used to clone and
   drop template databases), the existing PostgreSQL lane failed with
   `FATAL: sorry, too many clients already`, including in unrelated recursive
-  and timezone tests. Using
-  `shared_cluster_handle_in(injected_env_with([("PG_MAX_CONNECTIONS", Some("100"))]))`
+  and timezone tests. Using:
+
+  ```text
+  shared_cluster_handle_in(injected_env_with([("PG_MAX_CONNECTIONS", Some("100"))]))
+  ```
+
   avoids changing the process environment and fixes the suite; the default 20
   is retained for anyone calling `shared_cluster_handle` directly.
 
