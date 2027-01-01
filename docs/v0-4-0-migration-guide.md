@@ -134,10 +134,15 @@ SQLite copy or an installed system library. On non-Windows targets, the
 sufficiently recent SQLite (3.45.3 or newer in the consulted configuration) and
 links the system library; with `bundled`, it compiles its own SQLite copy. On
 Windows, `bundled-windows` compiles the bundled copy even when `bundled` is
-absent. Explicit overrides take precedence over these defaults:
-`LIBSQLITE3_SYS_USE_PKG_CONFIG=1` selects the external-library path even when
-`bundled` is enabled. With Diesel 2.4.1 and `libsqlite3-sys` 0.40.0, Diesel
-enables `bundled_bindings` regardless of which SQLite source is linked. Inspect
+absent. If the probe fails, including when it finds only an older SQLite, the
+build script falls back to a direct linker request, so the probe does not
+guarantee that the linked library meets the 3.45.3 minimum. Explicit overrides
+take precedence over these defaults: `LIBSQLITE3_SYS_USE_PKG_CONFIG=1` selects
+the external-library path even when `bundled` is enabled, and enabling
+`sqlcipher` with `bundled` or `bundled-windows` without `bundled-sqlcipher`
+selects external SQLCipher rather than a bundled SQLCipher build. With Diesel
+2.4.1 and `libsqlite3-sys` 0.40.0, Diesel enables `bundled_bindings` regardless
+of which SQLite source is linked. Inspect
 `cargo tree -e features -i libsqlite3-sys` and the generated `Cargo.lock` to
 see the declared features, and treat the build-script output and resulting
 linkage as authoritative when any override is set. Selecting `libsqlite3-sys`
