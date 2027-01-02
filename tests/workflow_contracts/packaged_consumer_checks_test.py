@@ -180,6 +180,11 @@ def test_redact_removes_secret_values_and_ignores_empty() -> None:
             "postgresql://tester@127.0.0.1/test?password=pa%20word",
             ("pa%20word", "pa word"),
         ),
+        ("postgresql://tester@127.0.0.1/test?%70assword=pa%zz", ("pa%zz",)),
+        (
+            "postgresql://tester@127.0.0.1/test?pass%77ord=pa%20word",
+            ("pa%20word", "pa word"),
+        ),
     ],
 )
 def test_redact_removes_query_password_forms(
@@ -190,7 +195,7 @@ def test_redact_removes_query_password_forms(
     Parameters
     ----------
     url : str
-        Connection URL carrying a password query parameter.
+        Connection URL carrying a plain or percent-encoded password parameter.
     echoes : tuple[str, ...]
         Password spellings that a driver error can quote.
     """

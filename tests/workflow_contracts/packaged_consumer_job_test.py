@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,10 +33,18 @@ SERVICE_NAME = "postgres"
 POSTGRES_URL_VARIABLE = "PACKAGED_CONSUMER_POSTGRES_URL"
 
 
+def _workflow() -> dict[str, object]:
+    """Return the parsed CI workflow mapping."""
+    workflow = yaml.safe_load(CI_PATH.read_text(encoding="utf-8"))
+    assert isinstance(workflow, dict), "ci.yml must be a mapping"
+    return workflow
+
+
 def _job() -> dict[str, object]:
     """Return the packaged-consumer job of the CI workflow."""
-    workflow = yaml.safe_load(CI_PATH.read_text(encoding="utf-8"))
-    job = workflow["jobs"][JOB_NAME]
+    jobs = _workflow()["jobs"]
+    assert isinstance(jobs, dict), "ci.yml must define jobs"
+    job = jobs[JOB_NAME]
     assert isinstance(job, dict), f"ci.yml must define a {JOB_NAME} job"
     return job
 
@@ -101,6 +110,10 @@ def _service_contract() -> tuple[dict[str, str], int]:
 def test_the_job_passes_the_service_url_only_to_the_test_step() -> None:
     """The PostgreSQL URL matches the service and is not a job variable."""
     job = _job()
+    workflow_env = _workflow().get("env")
+    assert not isinstance(workflow_env, dict) or POSTGRES_URL_VARIABLE not in workflow_env, (
+        "the PostgreSQL URL must not be set at workflow level"
+    )
     job_env = job.get("env")
     assert isinstance(job_env, dict), job_env
     assert POSTGRES_URL_VARIABLE not in job_env, job_env
@@ -179,31 +192,50 @@ def test_makefile_declares_the_packaged_consumer_target() -> None:
     )
 
 
-def test_make_target_preserves_literal_dollar_in_postgres_url(tmp_path: Path) -> None:
-    """The Make target exports the URL as data rather than shell source.
+@pytest.mark.parametrize(
+    ("url", "as_override"),
+    [
+        ("postgresql://user:pa$word@127.0.0.1:5432/db", False),
+        ("postgresql://user:pa$word$(X)@127.0.0.1:5432/db", True),
+    ],
+    ids=["environment", "command-line"],
+)
+def test_make_target_preserves_literal_dollars_in_postgres_url(
+    tmp_path: Path, url: str, as_override: bool
+) -> None:
+    """The Make target exports the URL as data from either Make source.
 
     Parameters
     ----------
     tmp_path : Path
         Temporary directory for the stub qualification script.
+    url : str
+        PostgreSQL URL containing literal dollar sequences.
+    as_override : bool
+        Whether to pass the URL as a command-line assignment.
     """
-    url = "postgresql://user:pa$word@127.0.0.1:5432/db"
     stub = tmp_path / "stub.py"
     stub.write_text(
         "import os\nprint(os.environ.get('PACKAGED_CONSUMER_POSTGRES_URL'))\n"
     )
-    environment = {**os.environ, POSTGRES_URL_VARIABLE: url}
+    environment = dict(os.environ)
+    command = [
+        "make",
+        "--no-print-directory",
+        "--silent",
+        "test-packaged-consumer",
+        f"PYTHON={sys.executable}",
+        f"PACKAGED_CONSUMER_SCRIPT={stub}",
+        f"PACKAGED_CONSUMER_DIAGNOSTICS={tmp_path / 'diagnostics'}",
+        "CARGO=true",
+    ]
+    if as_override:
+        environment.pop(POSTGRES_URL_VARIABLE, None)
+        command.append(f"{POSTGRES_URL_VARIABLE}={url}")
+    else:
+        environment[POSTGRES_URL_VARIABLE] = url
     result = subprocess.run(
-        [
-            "make",
-            "--no-print-directory",
-            "--silent",
-            "test-packaged-consumer",
-            f"PYTHON={sys.executable}",
-            f"PACKAGED_CONSUMER_SCRIPT={stub}",
-            f"PACKAGED_CONSUMER_DIAGNOSTICS={tmp_path / 'diagnostics'}",
-            "CARGO=true",
-        ],
+        command,
         cwd=ROOT,
         env=environment,
         capture_output=True,

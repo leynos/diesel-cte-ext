@@ -169,7 +169,8 @@ def _is_password_value(key: str, separator: str, raw: str) -> bool:
     """Return whether a query fragment names a non-empty password."""
     if not (separator and raw):
         return False
-    return key.lower() == "password"
+    # libpq decodes parameter names before matching; keep the raw key too.
+    return unquote(key).lower() == "password"
 
 
 def _credential_components(secret: str) -> tuple[str, ...]:

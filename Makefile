@@ -75,8 +75,9 @@ MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PACKAGED_CONSUMER_SCRIPT ?= $(CURDIR)/scripts/test_packaged_consumer.py
 PACKAGED_CONSUMER_DIAGNOSTICS ?= $(CURDIR)/target/packaged-consumer/diagnostics
 PACKAGED_CONSUMER_POSTGRES_URL ?=
-# Export the URL as environment data so a literal `$` in a password is not
-# expanded by the recipe shell.
+# Preserve the raw command-line or inherited value before exporting it as
+# environment data, so literal `$` sequences in a password are not expanded.
+override PACKAGED_CONSUMER_POSTGRES_URL := $(value PACKAGED_CONSUMER_POSTGRES_URL)
 export PACKAGED_CONSUMER_POSTGRES_URL
 PACKAGED_CONSUMER_SOURCES = tests/packaged_consumer/sqlite-baseline/src/lib.rs \
 	tests/packaged_consumer/sqlite-bundled/src/lib.rs \
