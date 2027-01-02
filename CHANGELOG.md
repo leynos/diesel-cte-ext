@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+## [0.4.0]
+
+### Fixed
+
+- Restore Diesel's prepared-statement caching for cacheable `WithCte` queries.
+  `WithCte` and `WithRecursive` keep their non-static query identity
+  (`QueryId = ()`, `HAS_STATIC_QUERY_ID = false`) so runtime CTE names and
+  column lists never share a cached statement, but `WithCte::walk_ast` no
+  longer opts every statement out of the cache. Diesel 2.4 and `diesel-async`
+  0.10 key non-static statements by rendered SQL and bind SQL types, so
+  identical SQL with distinct bind types keeps separate entries and uncacheable
+  constituent fragments still bypass the cache. The SQLite and PostgreSQL
+  regression suites cover cache reuse, alternating runtime column lists,
+  distinct bind types, raw-SQL bypass, asynchronous wrappers and bounded
+  property sequences.
+
+### Added
+
+- Add a SQLite linkage troubleshooting section to the
+  [v0.4.0 migration guide](docs/v0-4-0-migration-guide.md), covering system
+  versus bundled SQLite, static-archive configuration, how to verify the linked
+  library and the scope of the bundled-copy advisory.
+- Extend the packaged-consumer gate and its `packaged-consumer` CI job to five
+  fresh resolver-2 consumers: system SQLite, bundled SQLite, synchronous
+  PostgreSQL, asynchronous SQLite and asynchronous PostgreSQL. Each case
+  validates its resolved Diesel 2.4 / `diesel-async` 0.10 dependency graph and
+  executes a minimal recursive CTE through the selected synchronous or
+  asynchronous connection path. The PostgreSQL fixtures require the disposable
+  test service named by `PACKAGED_CONSUMER_POSTGRES_URL`.
+
+### Requirements
+
+- v0.4.0 final retains the requirements introduced in `0.4.0-beta1`:
+  `diesel-cte-ext` 0.4.0 requires Rust 1.88, Diesel 2.4 and, for asynchronous
+  connections, `diesel-async` 0.10 with the explicit `async` feature. The
+  `sqlite` and `postgres` backend features remain independently selectable and
+  the default feature set remains `["sqlite", "postgres"]`. See the
+  [migration guide](docs/v0-4-0-migration-guide.md) and the prerelease entries
+  below for the changes introduced during the beta.
+
 ## [0.4.0-beta1]
 
 ### Breaking changes

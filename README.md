@@ -21,13 +21,14 @@ and async Diesel connections.
 
 ## Quick start
 
-To try the beta once published, pin its exact version in your `Cargo.toml`.
+The v0.4.0 release requires Diesel 2.4 and Rust 1.88. Pin the exact release in
+your `Cargo.toml`.
 
 <!-- tested-example: readme-dependency -->
 ```toml
 [dependencies]
 diesel = { version = "2.4", default-features = false, features = ["postgres"] }
-diesel-cte-ext = { version = "=0.4.0-beta1", default-features = false, features = [
+diesel-cte-ext = { version = "=0.4.0", default-features = false, features = [
     "postgres",
 ] }
 ```

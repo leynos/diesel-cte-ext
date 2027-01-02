@@ -55,14 +55,14 @@ dependency with that backend enabled. The examples below select the
 Use `default-features = false` with the backend you need. The published 0.3.0
 release predates this selection: it still enables both backends through
 `diesel-async`, so a `version = "0.3"` requirement can resolve to the old
-behaviour. The v0.4.0-beta1 prerelease requires Diesel 2.4 and Rust 1.88. Pin
-the beta explicitly once published. A plain `0.4` requirement excludes
-prereleases. The following example selects PostgreSQL only.
+behaviour. The v0.4.0 release requires Diesel 2.4 and Rust 1.88. Pin the
+release explicitly for a migration trial. The following example selects
+PostgreSQL only.
 
 <!-- tested-example: guide-postgres -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "=0.4.0-beta1"
+version = "=0.4.0"
 default-features = false
 features = ["postgres"]
 ```
@@ -72,7 +72,7 @@ SQLite-only:
 <!-- tested-example: guide-sqlite -->
 ```toml
 [dependencies.diesel-cte-ext]
-version = "=0.4.0-beta1"
+version = "=0.4.0"
 default-features = false
 features = ["sqlite"]
 ```
@@ -230,6 +230,28 @@ async fn parent_category_ids_async(
     .await
 }
 ```
+
+## Prepared-statement caching
+
+Cacheable `WithCte` and `WithRecursive` queries use Diesel's prepared-statement
+cache on the connection they run on. The extension adds no cache, cache key, or
+global state of its own: caching follows Diesel's normal query-fragment
+contract, so typed expressions such as `Bound` and `SelectStatement` remain
+cacheable, while a fragment that marks itself unsafe to cache, such as
+`SqlLiteral` from `diesel::dsl::sql`, opts the whole statement out.
+
+Both CTE builders report a non-static query identity (`QueryId = ()` and
+`HAS_STATIC_QUERY_ID = false`). Their SQL depends on runtime values that the
+Rust type does not capture: the CTE name, the runtime column list, and, for
+recursive CTEs, whether the recursive term uses `UNION` or `UNION ALL`. On
+Diesel 2.4 and `diesel-async` 0.10, Diesel therefore keys a non-static cached
+statement by both rendered SQL and bind SQL types. Alternating runtime CTE
+names or column lists cannot reuse an incompatible prepared statement, and two
+queries with identical rendered SQL but different bind types receive separate
+entries. The decision and its safeguards are recorded in
+[ADR 0008](adrs/adr-0008-delegate-prepared-statement-cacheability.md), with
+implementation details in the
+[developer guide](developers-guide.md#prepared-statement-caching).
 
 ## DSL-built CTEs
 

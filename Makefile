@@ -74,9 +74,16 @@ FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PACKAGED_CONSUMER_SCRIPT ?= $(CURDIR)/scripts/test_packaged_consumer.py
 PACKAGED_CONSUMER_DIAGNOSTICS ?= $(CURDIR)/target/packaged-consumer/diagnostics
+PACKAGED_CONSUMER_POSTGRES_URL ?=
+# Preserve the raw command-line or inherited value before exporting it as
+# environment data, so literal `$` sequences in a password are not expanded.
+override PACKAGED_CONSUMER_POSTGRES_URL := $(value PACKAGED_CONSUMER_POSTGRES_URL)
+export PACKAGED_CONSUMER_POSTGRES_URL
 PACKAGED_CONSUMER_SOURCES = tests/packaged_consumer/sqlite-baseline/src/lib.rs \
 	tests/packaged_consumer/sqlite-bundled/src/lib.rs \
-	tests/packaged_consumer/postgres-baseline/src/lib.rs
+	tests/packaged_consumer/postgres-baseline/src/lib.rs \
+	tests/packaged_consumer/sqlite-async/src/lib.rs \
+	tests/packaged_consumer/postgres-async/src/lib.rs
 PYTHON ?= python3
 
 # The development build standard (concordat rule `rust-build-defaults`):

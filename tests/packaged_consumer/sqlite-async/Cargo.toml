@@ -1,0 +1,21 @@
+# Fresh resolver-2 asynchronous SQLite consumer. The script rewrites the path
+# dependency to the extracted archive in a new temporary directory and leaves
+# no lockfile, so the async stack resolves independently.
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "packaged-sqlite-async"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+diesel = { version = "~2.4.0", default-features = false }
+diesel-async = { version = "0.10", default-features = false }
+diesel-cte-ext = { version = "=0.4.0", path = "../../..", default-features = false, features = [
+    "sqlite",
+    "async",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

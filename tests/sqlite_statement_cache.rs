@@ -14,8 +14,19 @@ use diesel::{
     sqlite::SqliteConnection,
 };
 use diesel_cte_ext::{CteParts, RecursiveCTEExt, RecursiveParts};
-use rstest::rstest;
+use rstest::{fixture, rstest};
 use std::error::Error;
+
+#[path = "statement_cache_support/projection.rs"]
+mod projection;
+
+#[path = "statement_cache_support/sqlite_properties.rs"]
+mod properties;
+
+#[path = "statement_cache_support/recorder.rs"]
+mod recorder;
+
+use recorder::CacheRecorder;
 
 type TestResult<T> = Result<T, Box<dyn Error>>;
 
@@ -161,15 +172,53 @@ fn load_pairs(
     Ok(rows)
 }
 
-#[test]
-fn typed_with_cte_queries_honour_their_runtime_column_lists() -> TestResult<()> {
+#[fixture]
+fn people_connection() -> TestResult<SqliteConnection> {
     let mut conn = SqliteConnection::establish(":memory:")?;
     conn.batch_execute(
         "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
          INSERT INTO people (id, age) VALUES (1, 30);",
     )?;
+    Ok(conn)
+}
+
+#[rstest]
+fn typed_with_cte_query_reuses_cached_statement(
+    people_connection: TestResult<SqliteConnection>,
+) -> TestResult<()> {
+    let mut conn = people_connection?;
+    let recorder = CacheRecorder::new();
+    conn.set_instrumentation(recorder.clone());
+
+    ensure_equal(
+        "first execution",
+        &load_pairs(&mut conn, &["a", "b"])?,
+        &vec![(1, 30)],
+    )?;
+    ensure_equal(
+        "second execution",
+        &load_pairs(&mut conn, &["a", "b"])?,
+        &vec![(1, 30)],
+    )?;
+    ensure_equal(
+        "cache insertions for two executions of one query",
+        &recorder.cached_sql().len(),
+        &1,
+    )?;
+    ensure_equal("query starts", &recorder.started_count(), &2)
+}
+
+#[rstest]
+fn typed_with_cte_queries_honour_their_runtime_column_lists(
+    people_connection: TestResult<SqliteConnection>,
+) -> TestResult<()> {
+    let mut conn = people_connection?;
+    let recorder = CacheRecorder::new();
+    conn.set_instrumentation(recorder.clone());
 
     // `pairs (a, b)` binds id -> a, age -> b; `pairs (b, a)` binds id -> b, age -> a.
+    // The A, B, A sequence proves each runtime column list returns its own
+    // projection and that A reuses its cached statement on the third execution.
     ensure_equal(
         "pairs (a, b)",
         &load_pairs(&mut conn, &["a", "b"])?,
@@ -180,6 +229,42 @@ fn typed_with_cte_queries_honour_their_runtime_column_lists() -> TestResult<()> 
         "pairs (b, a)",
         &load_pairs(&mut conn, &["b", "a"])?,
         &vec![(30, 1)],
+    )?;
+    ensure_equal(
+        "pairs (a, b) again",
+        &load_pairs(&mut conn, &["a", "b"])?,
+        &vec![(1, 30)],
+    )?;
+    ensure_equal(
+        "cache insertions for two runtime projections",
+        &recorder.cached_sql().len(),
+        &2,
+    )?;
+    ensure_equal("projection query starts", &recorder.started_count(), &3)
+}
+
+#[test]
+fn uncacheable_with_cte_fragments_bypass_cache_on_sqlite() -> TestResult<()> {
+    let mut conn = SqliteConnection::establish(":memory:")?;
+    let recorder = CacheRecorder::new();
+    conn.set_instrumentation(recorder.clone());
+    let spec = CteSpec {
+        name: "seed",
+        columns: &["n"],
+        cte: "SELECT 1",
+        body: "SELECT n FROM seed",
+    };
+    ensure_equal("raw CTE row", &load_cte(&mut conn, &spec)?, &vec![1])?;
+    ensure_equal("raw CTE row repeat", &load_cte(&mut conn, &spec)?, &vec![1])?;
+    ensure_equal(
+        "raw recursive rows",
+        &load_recursive(&mut conn, 2)?,
+        &vec![1, 2],
+    )?;
+    ensure_equal(
+        "cache insertions for raw-SQL fragments",
+        &recorder.cached_sql().len(),
+        &0,
     )
 }
 
@@ -200,4 +285,63 @@ fn with_recursive_queries_with_different_fragment_text_render_their_own_sql() ->
         &load_recursive(&mut conn, 4)?,
         &vec![1, 2, 3, 4],
     )
+}
+
+#[cfg(feature = "async")]
+mod async_sqlite {
+    //! Async cache-reuse tests through `SyncConnectionWrapper`.
+
+    use super::*;
+    use diesel_async::{
+        AsyncConnection, RunQueryDsl as AsyncRunQueryDsl, SimpleAsyncConnection,
+        sync_connection_wrapper::SyncConnectionWrapper,
+    };
+
+    async fn load_pairs_async(
+        conn: &mut SyncConnectionWrapper<SqliteConnection>,
+        columns: &'static [&'static str],
+    ) -> diesel::QueryResult<Vec<(i32, i32)>> {
+        AsyncRunQueryDsl::load(
+            conn.with_cte(
+                "pairs",
+                columns,
+                CteParts::new(
+                    people::table.select((people::id, people::age)),
+                    pairs::table.select((pairs::a, pairs::b)),
+                ),
+            ),
+            conn,
+        )
+        .await
+    }
+
+    #[test]
+    fn async_typed_with_cte_reuses_cached_statement_on_sqlite() -> TestResult<()> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let mut conn = SyncConnectionWrapper::<SqliteConnection>::establish(":memory:").await?;
+            conn.batch_execute(
+                "CREATE TABLE people (id INTEGER PRIMARY KEY, age INTEGER NOT NULL);
+                 INSERT INTO people (id, age) VALUES (1, 30);",
+            )
+            .await?;
+            let recorder = CacheRecorder::new();
+            conn.set_instrumentation(recorder.clone());
+
+            // A, B, A alternates the runtime column lists and repeats A so the
+            // async wrapper must both keep projections separate and reuse the
+            // cached statement for the repeated list.
+            let first = load_pairs_async(&mut conn, &["a", "b"]).await?;
+            let second = load_pairs_async(&mut conn, &["b", "a"]).await?;
+            let third = load_pairs_async(&mut conn, &["a", "b"]).await?;
+            ensure_equal("async rows", &first, &vec![(1, 30)])?;
+            ensure_equal("async swapped rows", &second, &vec![(30, 1)])?;
+            ensure_equal("async repeated rows", &third, &vec![(1, 30)])?;
+            ensure_equal("async cache insertions", &recorder.cached_sql().len(), &2)?;
+            ensure_equal("async query starts", &recorder.started_count(), &3)
+        })
+    }
 }

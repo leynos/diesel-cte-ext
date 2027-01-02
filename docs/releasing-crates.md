@@ -19,11 +19,12 @@ for the trust boundary.
 ## Prepare and qualify
 
 Update the manifest, both lockfiles, exact consumer requirements, changelog,
-migration examples and prerelease notes. Run the developer gates in order with
-`make check-fmt`, `make lint`, `make test`, `make test-documentation-contracts`,
-`make test-feature-isolation`, `make test-prepare-pg-worker`,
-`make test-workflow-contracts`, `make markdownlint` and `make nixie`. Check the
-library with `cargo +1.88 check --lib --locked --all-features`.
+migration examples and release notes (`docs/releases/v<version>.md`). Run the
+developer gates in order with `make check-fmt`, `make lint`, `make test`,
+`make test-documentation-contracts`, `make test-feature-isolation`,
+`make test-prepare-pg-worker`, `make test-workflow-contracts`,
+`make markdownlint` and `make nixie`. Check the library with
+`cargo +1.88 check --lib --locked --all-features`.
 
 See the [Lading settings](developers-guide.md#release-tooling) for staging and
 preflight behaviour.
@@ -39,7 +40,8 @@ test -z "$(git status --porcelain)"
 out=$(mktemp -d)
 candidate="$out/candidate.json"
 tool=scripts/release/release_candidate.py
-make test-packaged-consumer PACKAGED_CONSUMER_DIAGNOSTICS="$out/consumers"
+PACKAGED_CONSUMER_POSTGRES_URL="${PACKAGED_CONSUMER_POSTGRES_URL:?set the disposable PostgreSQL test URL}" \
+  make test-packaged-consumer PACKAGED_CONSUMER_DIAGNOSTICS="$out/consumers"
 make package-crates
 uv run --no-project --python 3.14 "$tool" record --candidate "$candidate" \
   --manifest-path Cargo.toml \
@@ -57,9 +59,11 @@ uv run --no-project --python 3.14 "$tool" check-rehearsal --candidate "$candidat
 Retain the output directory, including its consumer diagnostics. Review the
 normalized manifest, licence, README, lockfile, source inventory and normal
 dependency trees. Neither downstream fixture workspace belongs in the crate.
-The SQLite consumers execute recursive queries. The packaged PostgreSQL probe
-compiles and renders SQL. Use `make test-postgres` for live embedded PostgreSQL
-execution.
+The SQLite consumers execute recursive queries in memory. Both packaged
+PostgreSQL consumers execute a recursive query against the disposable
+PostgreSQL service named by `PACKAGED_CONSUMER_POSTGRES_URL`; set that variable
+and start a health-checked disposable server before running the packaged gate.
+`make test-postgres` remains the separate embedded PostgreSQL integration lane.
 
 Every pull request runs `release-dry-run.yml`, which calls the same read-only
 `release-package.yml` as a tag. An already published version skips the upload

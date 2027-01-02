@@ -17,7 +17,8 @@ from hypothesis import example, given, strategies as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from packaged_consumer_archive import render_manifest  # noqa: E402
-from packaged_consumer_checks import bounded, parse_tree, version_tuple  # noqa: E402
+from packaged_consumer_checks import bounded  # noqa: E402
+from packaged_consumer_graphs import parse_tree, version_tuple  # noqa: E402
 
 TRUNCATION_MARKER = "\n... [truncated] ...\n"
 UNICODE_TEXT = st.text().filter(lambda value: TRUNCATION_MARKER not in value)

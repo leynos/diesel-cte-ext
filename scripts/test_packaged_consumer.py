@@ -7,14 +7,21 @@ it into a new temporary directory, and materializes each fixture under
 lockfile online, then inspects and runs its normal dependency graph with
 ``--locked``.
 
+Both PostgreSQL fixtures need an explicit test database URL in
+``PACKAGED_CONSUMER_POSTGRES_URL``. The runner forwards that variable to each
+consumer and fails before resolution when it is missing, so an unprovisioned service cannot
+produce a successful qualification.
+
 Diagnostics, including the candidate SHA-256, selected versions, normal trees,
 lockfiles, and bounded command logs, are written to ``--diagnostics-dir`` so a
 continuous-integration job can upload them on success or failure.
 
 Usage:
 
-    python3 scripts/test_packaged_consumer.py [--repo-root PATH]
-        [--diagnostics-dir PATH] [--target-dir PATH] [--cargo COMMAND]
+    PACKAGED_CONSUMER_POSTGRES_URL=postgresql://... \
+        python3 scripts/test_packaged_consumer.py
+        [--repo-root PATH] [--diagnostics-dir PATH] [--target-dir PATH]
+        [--cargo COMMAND]
 """
 
 from __future__ import annotations
@@ -30,9 +37,19 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from packaged_consumer_checks import CASES, QualificationError
+from packaged_consumer_checks import (
+    CASES,
+    PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE,
+    QualificationError,
+    require_postgres_url,
+)
 from packaged_consumer_process import ProcessLimits, ProcessRequest, run_bounded
-from packaged_consumer_runner import CargoRunner, ConsumerContext, package_candidate, qualify_case
+from packaged_consumer_runner import (
+    CargoRunner,
+    ConsumerContext,
+    package_candidate,
+    qualify_case,
+)
 
 
 def cargo_command(raw: str) -> list[str]:
@@ -223,7 +240,7 @@ def prepare_qualification_run(
 
 
 def _consumer_environment(repo_root: Path, environ: Mapping[str, str]) -> dict[str, str]:
-    """Carry the selected toolchain into the external workspaces."""
+    """Copy the supplied environment mapping and select the repository toolchain."""
     env = dict(environ)
     env["CARGO_TERM_COLOR"] = "never"
     # The consumers run outside the repository, where rustup does not see
@@ -232,6 +249,9 @@ def _consumer_environment(repo_root: Path, environ: Mapping[str, str]) -> dict[s
     channel = pinned_channel(repo_root)
     if channel and not env.get("RUSTUP_TOOLCHAIN"):
         env["RUSTUP_TOOLCHAIN"] = channel
+    postgres_url = environ.get(PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE)
+    if postgres_url is not None:
+        env[PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE] = postgres_url
     return env
 
 
@@ -265,13 +285,18 @@ def _package_target(root: Path) -> Path:
     return Path(tempfile.mkdtemp(prefix="archive-", dir=root))
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> int:
     """Package the candidate, then qualify all configured consumers.
 
     Parameters
     ----------
     argv : list[str] or None
         Optional command-line argument vector.
+    environ : mapping of str to str or None, default=None
+        Process environment override; ``None`` reads ``os.environ``.
 
     Returns
     -------
@@ -287,14 +312,17 @@ def main(argv: list[str] | None = None) -> int:
     OSError
         If preparing paths or saving failure diagnostics fails.
     """
+    environment = os.environ if environ is None else environ
     args, repo_root, diagnostics, target_dir = prepare_qualification_run(
-        argv, os.environ.get("CARGO", "cargo"), Path(__file__).resolve().parents[1]
+        argv, environment.get("CARGO", "cargo"), Path(__file__).resolve().parents[1]
     )
     print(f"Diagnostics: {diagnostics}", flush=True)
     summary = ["packaged consumer qualification"]
     try:
+        for postgres_case in (case for case in CASES if case.backend == "postgres"):
+            require_postgres_url(environment, postgres_case)
         command = cargo_command(args.cargo)
-        env = _consumer_environment(repo_root, os.environ)
+        env = _consumer_environment(repo_root, environment)
         target = _package_target(repo_root / "target" / "packaged-consumer")
         package = package_candidate(CargoRunner(command, repo_root, env), diagnostics, target)
         _publish_archive(diagnostics, package.manifest, package.digest)

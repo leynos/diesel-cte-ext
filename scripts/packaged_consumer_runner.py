@@ -3,115 +3,27 @@
 The CLI in scripts/test_packaged_consumer.py calls this runner for each case.
 Use packaged_consumer_archive to inspect the crate and render fixture manifests.
 Check configuration and lockfiles with packaged_consumer_sources, run Cargo
-through packaged_consumer_process and validate normal trees with
-packaged_consumer_checks before accepting the named tests."""
+through packaged_consumer_cargo, and validate normal trees with
+packaged_consumer_graphs before accepting the named tests."""
 
 from __future__ import annotations
 
-from packaged_consumer_archive import inspect_archive, render_manifest
-from packaged_consumer_sources import check_configuration, classify_sources
 import re
-import shlex
 import shutil
-import subprocess
 import tarfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from packaged_consumer_process import ProcessOutput, ProcessRequest, run_bounded
-
+from packaged_consumer_archive import inspect_archive, render_manifest
+from packaged_consumer_cargo import CargoRunner
 from packaged_consumer_checks import (
-    MAX_LOG_BYTES,
     CaseSpec,
     QualificationError,
-    bounded,
-    parse_tree,
-    verify_tree,
+    require_postgres_url,
 )
-
-
-def _log_text(
-    argv: list[str], cwd: Path, result: subprocess.CompletedProcess[str]
-) -> str:
-    """Format a bounded diagnostic record for one command."""
-    return (
-        f"command: {shlex.join(argv)}\n"
-        f"cwd: {cwd}\n"
-        f"status: {result.returncode}\n"
-        f"stdout:\n{result.stdout}\n"
-        f"stderr:\n{result.stderr}\n"
-    )
-
-
-@dataclass(frozen=True)
-class CargoRunner:
-    """Run commands in a fixed directory and injected environment.
-
-    Parameters
-    ----------
-    command : list[str]
-        Executable and leading arguments used for each command.
-    cwd : pathlib.Path
-        Directory in which every child process starts.
-    env : dict[str, str]
-        Complete environment passed to each child process.
-    """
-
-    command: list[str]
-    cwd: Path
-    env: dict[str, str]
-
-    def _execute(self, args: list[str]) -> ProcessOutput:
-        """Capture a bounded result without interpreting the exit status."""
-        return run_bounded(ProcessRequest([*self.command, *args], self.cwd, self.env))
-
-    def run(
-        self, args: list[str], log_path: Path, label: str
-    ) -> subprocess.CompletedProcess[str]:
-        """Run a command and write its bounded diagnostic log.
-
-        Parameters
-        ----------
-        args : list[str]
-            Arguments appended to the configured command.
-        log_path : pathlib.Path
-            Destination for command details and retained output.
-        label : str
-            Human-readable operation name included in failures.
-
-        Returns
-        -------
-        subprocess.CompletedProcess[str]
-            Completed command with independently bounded output streams.
-
-        Raises
-        ------
-        QualificationError
-            If collection exceeds its byte or time limit, or the command exits
-            unsuccessfully. Truncated output is never accepted as success.
-        OSError
-            If the process cannot start or the log cannot be created or written.
-        """
-        output = self._execute(args)
-        _save_log(log_path, self.cwd, output)
-        result = output.completed
-        if output.failure is not None or result.returncode != 0:
-            detail = bounded(f"{result.stdout}\n{result.stderr}", 16 * 1024)
-            raise QualificationError(
-                f"{label} failed with status {result.returncode} "
-                f"({output.failure}); see {log_path}\n{detail}"
-            )
-        return result
-
-
-def _save_log(path: Path, cwd: Path, output: ProcessOutput) -> None:
-    """Preserve bounded evidence even for a failed process."""
-    result = output.completed
-    text = _log_text(result.args, cwd, result)
-    text += f"\ncollection failure: {output.failure}\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(bounded(text, MAX_LOG_BYTES), encoding="utf-8")
+from packaged_consumer_graphs import parse_tree, verify_tree
+from packaged_consumer_sources import check_configuration, classify_sources
 
 
 @dataclass(frozen=True)
@@ -319,6 +231,8 @@ def qualify_case(
         If Cargo fails, the normal tree violates its contract, or the expected
         test does not pass.
     """
+    if case.backend == "postgres":
+        require_postgres_url(context.env, case)
     consumer = materialize_consumer(context, case, work_root)
     case_diag = context.diagnostics / case.name
     case_diag.mkdir(parents=True, exist_ok=True)

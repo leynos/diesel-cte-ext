@@ -15,16 +15,30 @@ use diesel::{
 #[cfg(feature = "async")]
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl as AsyncRunQueryDsl};
 use diesel_cte_ext::{CteParts, RecursiveCTEExt, RecursiveParts};
-use pgtestkit::fixtures::shared_cluster_handle;
+use pgtestkit::fixtures::{injected_env_with, shared_cluster_handle_in};
 use pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "postgres_recursive_support/search.rs"]
 mod search;
+#[path = "postgres_recursive_support/statement_cache.rs"]
+mod statement_cache;
 #[path = "postgres_recursive_support/timezone.rs"]
 mod timezone;
 
 pub(crate) type TestResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync + 'static>>;
+
+/// Returns the process-wide embedded cluster with a raised connection limit.
+///
+/// `pgtestkit` defaults `max_connections` to 20. This binary runs more than
+/// twenty tests in parallel, each holding a temporary-database connection
+/// whilst the cluster also opens admin connections to create and drop those
+/// databases, so the default limit is exhausted. Raising the limit through the
+/// injected environment keeps the process environment untouched and still
+/// matches the documented `PG_MAX_CONNECTIONS` override.
+pub(crate) fn shared_cluster() -> BootstrapResult<&'static ClusterHandle> {
+    shared_cluster_handle_in(injected_env_with([("PG_MAX_CONNECTIONS", Some("100"))]))
+}
 
 const TEMPLATE_DB_NAME: &str = "cte_ext_template";
 static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -96,7 +110,7 @@ pub(crate) fn templated_database(cluster: &ClusterHandle) -> BootstrapResult<Tem
 
 #[test]
 fn recursive_sequence_via_sync_conn() -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
 
@@ -125,7 +139,7 @@ fn recursive_sequence_via_sync_conn() -> TestResult<()> {
 fn recursive_sequence_via_async_conn() -> TestResult<()> {
     use tokio::runtime::Builder;
 
-    let cluster = shared_cluster_handle()?;
+    let cluster = shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let rt = Builder::new_multi_thread()
         .worker_threads(2)
@@ -165,7 +179,7 @@ fn recursive_sequence_via_async_conn() -> TestResult<()> {
 
 #[test]
 fn non_recursive_cte_returns_seed() -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
 
@@ -189,7 +203,7 @@ fn non_recursive_cte_returns_seed() -> TestResult<()> {
 
 #[test]
 fn recursive_query_fragments_can_use_diesel_dsl() -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
     DieselRunQueryDsl::execute(diesel::sql_query(CREATE_CATEGORIES_TABLE), &mut conn)?;
@@ -208,7 +222,7 @@ fn recursive_query_fragments_can_use_diesel_dsl() -> TestResult<()> {
 fn async_recursive_query_fragments_can_use_diesel_dsl() -> TestResult<()> {
     use tokio::runtime::Builder;
 
-    let cluster = shared_cluster_handle()?;
+    let cluster = shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let db_url = temp_db.url().to_owned();
     let rt = Builder::new_multi_thread()
@@ -236,7 +250,7 @@ fn async_recursive_query_fragments_can_use_diesel_dsl() -> TestResult<()> {
 
 #[test]
 fn templated_databases_isolate_state_on_shared_cluster() -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = shared_cluster()?;
     let first_db = templated_database(cluster)?;
     let second_db = templated_database(cluster)?;
 

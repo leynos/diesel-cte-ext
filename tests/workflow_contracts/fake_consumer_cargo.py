@@ -1,8 +1,10 @@
-"""Supply deterministic Cargo responses for packaged_consumer_cli_test.
+"""Supply deterministic Cargo responses for packaged consumer contract tests.
 
 Create an archive from the test checkout and answer the qualification
-runner's commands inside each consumer. Omit the archive or report an
-unrelated PostgreSQL test to exercise the CLI's two failure paths.
+runner's commands inside each consumer. Omit the archive, report an unrelated
+PostgreSQL test, fail the PostgreSQL test, or mark it ignored to exercise the
+CLI's failure paths, and emit complete synchronous or asynchronous dependency
+trees for all five fixtures.
 """
 
 import os
@@ -10,6 +12,25 @@ import sys
 import tarfile
 import tomllib
 from pathlib import Path
+
+NATIVE = {
+    "sqlite-baseline": "libsqlite3-sys v0.40.0|pkg-config",
+    "sqlite-bundled": "libsqlite3-sys v0.39.1|bundled",
+    "sqlite-async": "libsqlite3-sys v0.40.0|pkg-config",
+    "postgres-baseline": "pq-sys v0.7.10|pkg-config",
+    "postgres-async": "pq-sys v0.7.10|pkg-config",
+}
+ASYNC_STACK = {
+    "sqlite-async": (
+        "diesel-async v0.10.1|async-connection-wrapper,sqlite,sync-connection-wrapper,tokio",
+        "tokio v1.54.1|default,macros,rt,rt-multi-thread",
+    ),
+    "postgres-async": (
+        "diesel-async v0.10.1|async-connection-wrapper,postgres,tokio,tokio-postgres",
+        "tokio v1.54.1|bytes,default,io-util,macros,net,rt,rt-multi-thread,time",
+        "tokio-postgres v0.7.19|default,runtime",
+    ),
+}
 
 
 def _package() -> None:
@@ -24,20 +45,36 @@ def _package() -> None:
 
 
 def _tree(case: str) -> None:
-    """Emit the normal tree for one synchronous backend."""
-    native = {
-        "sqlite-baseline": "libsqlite3-sys v0.40.0|pkg-config",
-        "sqlite-bundled": "libsqlite3-sys v0.39.1|bundled",
-        "postgres-baseline": "pq-sys v0.7.10|pkg-config",
-    }
+    """Emit the normal tree for one synchronous or asynchronous backend."""
     backend = case.split("-")[0]
     manifest = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
     requirement = manifest["dependencies"]["diesel-cte-ext"]["version"]
     if not requirement.startswith("="):
         raise ValueError(f"consumer needs an exact version, got {requirement}")
-    print(f"diesel-cte-ext v{requirement[1:]}|{backend}")
-    print(f"diesel v2.4.1|{backend}")
-    print(native[case])
+    features = manifest["dependencies"]["diesel-cte-ext"]["features"]
+    rendered = ",".join(sorted(features))
+    print(f"diesel-cte-ext v{requirement[1:]}|{rendered}")
+    print(f"diesel v2.4.1|{backend},std")
+    print(NATIVE[case])
+    for package in ASYNC_STACK.get(case, ()):
+        print(package)
+
+
+def _test_name(case: str, scenario: str) -> str:
+    """Return the named test the fixture is expected to run."""
+    if scenario == "wrong-test" and case == "postgres-baseline":
+        return "other"
+    return "recursive_sequence_returns_rows"
+
+
+def _run_test(case: str, scenario: str) -> None:
+    """Emit the named test outcome and model PostgreSQL execution failures."""
+    name = _test_name(case, scenario)
+    if case == "postgres-baseline" and scenario == "test-failure":
+        print(f"test tests::{name} ... FAILED")
+        raise SystemExit(1)
+    outcome = "ignored" if case == "postgres-baseline" and scenario == "test-skipped" else "ok"
+    print(f"test tests::{name} ... {outcome}")
 
 
 def _respond(scenario: str, command: str) -> None:
@@ -57,14 +94,7 @@ def _respond(scenario: str, command: str) -> None:
         case "tree":
             _tree(case)
         case "test":
-            name = "recursive_sequence_returns_rows"
-            if case == "postgres-baseline":
-                name = (
-                    "other"
-                    if scenario == "wrong-test"
-                    else "builds_postgres_recursive_cte_sql"
-                )
-            print(f"test tests::{name} ... ok")
+            _run_test(case, scenario)
         case "rustc":
             print("rustc 1.99.1")
         case _:

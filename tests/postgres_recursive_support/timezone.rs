@@ -9,7 +9,6 @@ use diesel::{dsl::sql, sql_types::Text};
 #[cfg(feature = "async")]
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl as AsyncRunQueryDsl};
 use pgtestkit::ClusterHandle;
-use pgtestkit::fixtures::shared_cluster_handle;
 use rstest::rstest;
 
 use super::{TestResult, templated_database};
@@ -51,7 +50,7 @@ fn use_non_utc_database_default(
 }
 
 fn verify_sync_connection_uses_utc(timezone: &str) -> TestResult<()> {
-    let cluster = shared_cluster_handle()?;
+    let cluster = crate::shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     use_non_utc_database_default(cluster, temp_db.name(), timezone)?;
     // Diesel's `PgConnection::establish` runs `SET TIME ZONE 'UTC'` itself;
@@ -73,7 +72,7 @@ fn verify_sync_connection_uses_utc(timezone: &str) -> TestResult<()> {
 fn verify_async_connection_uses_utc(timezone: &str) -> TestResult<()> {
     use tokio::runtime::Builder;
 
-    let cluster = shared_cluster_handle()?;
+    let cluster = crate::shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     use_non_utc_database_default(cluster, temp_db.name(), timezone)?;
     let db_url = temp_db.url().to_owned();

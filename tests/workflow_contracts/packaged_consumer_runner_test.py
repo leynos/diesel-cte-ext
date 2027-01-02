@@ -123,6 +123,42 @@ def test_consumer_environment_carries_toolchain_and_preserves_input(
     assert injected == original, "environment preparation must not mutate its input"
 
 
+def test_consumer_environment_forwards_the_postgres_url(tmp_path: Path) -> None:
+    """The PostgreSQL service URL reaches the consumer environment unchanged.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary checkout root used to resolve the toolchain pin.
+    """
+    url = "postgresql://user:pass@127.0.0.1:5432/db"
+    injected = {"PACKAGED_CONSUMER_POSTGRES_URL": url}
+    result = cli._consumer_environment(tmp_path, injected)
+    assert result["PACKAGED_CONSUMER_POSTGRES_URL"] == url, (
+        "the test database URL must be forwarded to each consumer"
+    )
+    assert injected == {"PACKAGED_CONSUMER_POSTGRES_URL": url}, (
+        "environment preparation must not mutate its input"
+    )
+
+
+def test_postgres_case_without_url_fails_before_cargo(
+    fake_consumer: ConsumerContext,
+) -> None:
+    """A PostgreSQL fixture cannot resolve or run without the service URL.
+
+    Parameters
+    ----------
+    fake_consumer : ConsumerContext
+        Recording Cargo context whose environment omits the database URL.
+    """
+    calls = Path(fake_consumer.env["CALLS"])
+    calls.touch()
+    with pytest.raises(QualificationError, match="PACKAGED_CONSUMER_POSTGRES_URL"):
+        qualify_case(fake_consumer, CASES[2], calls.parent / "work")
+    assert calls.read_text() == "", "missing URL must fail before any Cargo command"
+
+
 @pytest.fixture
 def consumer_context(tmp_path: Path) -> ConsumerContext:
     """Create a real fixture template and small candidate archive for orchestration."""

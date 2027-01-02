@@ -91,6 +91,37 @@ query fragment renders it only for `diesel::pg::Pg`. SQLite does not support
 syntax. The backend gate therefore returns a query-builder error when
 `search_config` is present for any non-PostgreSQL backend.
 
+## Prepared-statement caching
+
+`WithCte` and `WithRecursive` report `QueryId = ()` with
+`HAS_STATIC_QUERY_ID = false`. Their rendered SQL depends on runtime data that
+the Rust type does not capture: the CTE name, the runtime column list, and, for
+recursive CTEs, whether the recursive term uses `UNION` or `UNION ALL`. Diesel
+must therefore never reuse a cached prepared statement merely because two
+queries share a Rust type.
+
+Diesel 2.4 and `diesel-async` 0.10 key dynamic queries by
+`StatementCacheKey::Sql { sql, bind_types }`. The rendered SQL string and the
+bound parameter SQL types are both part of the key, so two `WithCte` queries
+that render the same SQL with different bind types, such as an integer and a
+text parameter in the same position, receive separate cached statements. The
+SQLite backend supplies an empty bind-type list and keys on SQL alone. The
+extension does not add its own cache, cache key, or global state.
+
+`WithCte::walk_ast` leaves cacheability to its constituent fragments instead of
+calling `unsafe_to_cache_prepared()` itself. Typed fragments such as `Bound` and
+`SelectStatement` remain cacheable, while a fragment that marks itself unsafe,
+such as `SqlLiteral` from `diesel::dsl::sql`, still opts the whole statement
+out. The regression tests in `tests/sqlite_statement_cache.rs` and
+`tests/postgres_recursive_support/statement_cache*.rs` register Diesel's public
+`Instrumentation` on one real connection and count `CacheQuery` insertions and
+`StartQuery` executions. They cover SQLite and PostgreSQL, the
+`SyncConnectionWrapper<SqliteConnection>` and `AsyncPgConnection` wrappers,
+alternating runtime column lists, identical rendered SQL with distinct
+PostgreSQL bind types, uncacheable raw-SQL fragments, and fixed-seed bounded
+`proptest` sequences with a fresh-connection oracle. The decision is recorded in
+[ADR 0008](adrs/adr-0008-delegate-prepared-statement-cacheability.md).
+
 ## Python docstring coverage
 
 `make lint` first runs `make interrogate`. The target needs `uv` and `python3`
@@ -418,7 +449,7 @@ dependency to the extracted archive, then runs Cargo from the consumer
 directory, so the checkout's `.cargo/config.toml` and lockfile cannot affect
 resolution.
 
-The three fixture crates sit outside the workspace, so `cargo fmt --all` skips
+The five fixture crates sit outside the workspace, so `cargo fmt --all` skips
 them. Both `make fmt` and `make check-fmt` run `rustfmt --edition 2024` on
 `tests/packaged_consumer/*/src/lib.rs`. The check adds `--check`.
 
@@ -427,7 +458,10 @@ Override `RUSTFMT` (default `rustfmt`) to select the fixture formatter. For
 `PACKAGED_CONSUMER_SCRIPT` to `$(CURDIR)/scripts/test_packaged_consumer.py`, and
 `PACKAGED_CONSUMER_DIAGNOSTICS` to
 `$(CURDIR)/target/packaged-consumer/diagnostics`. Pass overrides on the Make
-command line.
+command line. Both PostgreSQL fixture cases also require
+`PACKAGED_CONSUMER_POSTGRES_URL` to name a reachable disposable PostgreSQL test
+database; the qualification fails before packaging when that variable is
+missing or empty.
 
 The gate uses the shared Cargo cache. Configuration checks use the child
 environment's `CARGO_HOME` or the `.cargo` directory under its absolute `HOME`.
@@ -438,7 +472,10 @@ rejects patches, path or source overrides, configuration includes and
 command-line configuration overrides. After resolution it records the lockfile
 sources in `sources.txt` and accepts only crates.io dependencies apart from the
 two local packages. The archive module checks the packaged manifest, and the
-runner extracts it for each case. Hypothesis 6.151.9 exercises diagnostic byte
+runner extracts it for each case. `packaged_consumer_redaction.py` owns URL and
+credential-component redaction for retained logs and failure summaries;
+`packaged_consumer_checks.py` holds the shared case definitions, error type and
+diagnostic truncation helper. Hypothesis 6.151.9 exercises diagnostic byte
 limits, numeric version ordering and tree parsing in the workflow contract
 suite.
 
@@ -450,25 +487,30 @@ evidence even when qualification fails.
 
 The gate keeps command execution local to `CargoRunner`, which binds Cargo to a
 working directory and environment. `ConsumerContext` shares archive and output
-paths across the three cases. Each case extracts its own copy and uses a
+paths across the five cases. Each case extracts its own copy and uses a
 separate build directory.
 
-The three fixtures are `sqlite-baseline`, `sqlite-bundled`, and
-`postgres-baseline`. Each declares an explicit resolver-2 workspace, no
-existing lockfile, no patches or dependency overrides, and no root
-dev-dependencies. The package dependency uses an exact `=0.4.0-beta1` version
-and only one backend feature. The bundled SQLite fixture also requires
-`libsqlite3-sys = "~0.39.0"` with the `bundled` feature. For each fixture the
-script runs `cargo generate-lockfile` online, then asserts the normal graph from
-`cargo tree --locked --edges normal --format '{p}|{f}'`: Diesel must be 2.4.x
-with only the expected backend, SQLite must select `libsqlite3-sys` 0.39 or
-newer (and exactly 0.39.x with `bundled` for the bundled case), PostgreSQL must
-select `pq-sys`, and no forbidden async or other-backend package may appear. It
-then runs `cargo test --locked` and requires the fixture's recursive CTE test
-to pass. The baseline and bundled SQLite tests load `[1, 2, 3, 4, 5]` from an
-in-memory database; the PostgreSQL fixture compiles the public query builder
-and checks its rendered `WITH RECURSIVE` SQL because PostgreSQL execution is
-covered by the embedded PostgreSQL feature-isolation and integration suites.
+The five fixtures are `sqlite-baseline`, `sqlite-bundled`, `postgres-baseline`,
+`sqlite-async`, and `postgres-async`. Each declares an explicit resolver-2
+workspace, no existing lockfile, no patches or dependency overrides, and no
+root dev-dependencies. The package dependency uses an exact `=0.4.0` version.
+The synchronous fixtures select only their backend feature; the asynchronous
+fixtures select only their backend plus `async`, with `diesel` and
+`diesel-async` default features disabled. The bundled SQLite fixture also
+requires `libsqlite3-sys = "~0.39.0"` with the `bundled` feature. For each
+fixture the script runs `cargo generate-lockfile` online, then asserts the
+normal graph from `cargo tree --locked --edges normal --format '{p}|{f}'`:
+Diesel must be 2.4.x with only the expected backend; SQLite must select
+`libsqlite3-sys` 0.39 or newer (and exactly 0.39.x with `bundled` for the
+bundled case); PostgreSQL must select `pq-sys`; asynchronous cases must select
+one `diesel-async` 0.10.x with the chosen backend and Tokio; and synchronous
+cases must omit the async stack. No single-backend graph may contain the other
+backend's packages. It then runs `cargo test --locked` and requires the
+fixture's recursive CTE test to pass. The baseline, bundled and asynchronous
+SQLite tests load `[1, 2, 3, 4, 5]` from an in-memory database or its async
+wrapper; both PostgreSQL fixtures connect to `PACKAGED_CONSUMER_POSTGRES_URL`
+and load the same sequence synchronously or through `AsyncPgConnection`. A
+missing URL, connection failure or unexecuted named test fails the gate.
 
 On Linux the gate drains both child process streams concurrently, retaining at
 most 256 KiB per stream. An overflow or timeout fails the Cargo command and
@@ -497,17 +539,21 @@ formatter. These records belong to the qualification scripts only.
 Each invocation gives Cargo a private package output directory under
 `target/packaged-consumer/archive-*`. The digest and all extractions use the
 same archive, even when another invocation packages concurrently. The
-PostgreSQL SQL check uses the recursive clause as a stable rendering marker.
-The compiled load call and embedded PostgreSQL tests cover execution without
-depending on Diesel's debug formatting.
+PostgreSQL cases execute through the live service and assert the returned rows;
+neither relies on Diesel's debug formatting.
 
 Each run creates a fresh directory under `target/packaged-consumer/diagnostics`
 and prints its path. Earlier runs remain intact. The directory contains the
 candidate archive SHA-256, the normalized archive manifest, each consumer's
 rendered manifest, generated `Cargo.lock`, normal tree, and per-command logs.
-The `packaged-consumer` CI job runs the same Make target and uploads that
-directory with `actions/upload-artifact` using `if: always()`, so a failure
-retains the exact resolver or compiler diagnostic.
+The `packaged-consumer` CI job provisions a disposable, health-checked
+PostgreSQL service container, passes its database URL to
+`PACKAGED_CONSUMER_POSTGRES_URL`, runs the same Make target, and uploads the
+diagnostics directory with `actions/upload-artifact` using `if: always()`, so a
+failure retains the exact resolver or compiler diagnostic. The service is local
+to qualification, its URL is passed only to the test step, and the gate redacts
+the URL value and its password component from retained command logs and failure
+summaries.
 
 The fixture directories are listed in the root package's `exclude`, and the
 script inspects the `.crate` archive for both `tests/feature_isolation/` and
@@ -581,9 +627,12 @@ PostgreSQL integration tests use one shared embedded cluster per test process
 and create one template-cloned temporary database for each test. The shared
 cluster avoids repeated PostgreSQL bootstrap work, while each
 `TemporaryDatabase` keeps mutable database state isolated between tests. Tests
-call the documented `pgtestkit::fixtures::shared_cluster_handle` helper and use
-the `pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
-re-exports.
+use the `tests/postgres_recursive.rs` `shared_cluster()` helper, which applies
+the documented `PG_MAX_CONNECTIONS` override through the injected environment
+so the shared cluster admits the parallel suite's temporary databases and
+administrative connections without mutating the process environment, and use the
+`pgtestkit::{BootstrapResult, ClusterHandle, TemporaryDatabase}` root
+re-exports. The default `pgtestkit` limit remains 20 for other callers.
 
 The fixture architecture is recorded in
 [ADR 0001](adrs/adr-0001-adopt-shared-pg-embed-test-cluster.md) and the
