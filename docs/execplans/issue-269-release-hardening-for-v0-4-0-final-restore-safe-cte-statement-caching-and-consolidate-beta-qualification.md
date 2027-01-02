@@ -324,14 +324,39 @@ The observable outcome is that:
   removed only after its connection closes. The PostgreSQL lane re-ran 25 tests
   with no cleanup warnings and the fix was committed as `60005cc`.
 
-  Remaining M5 work: finish the final-head gates after the documentation
-  updates, run a final local CodeRabbit pass, qualify the candidate archive
-  from a clean standalone clone at the final branch head using the disposable
-  PostgreSQL service and the Lading rehearsal, open the draft PR, and babysit
-  to equilibrium and squash-merge. After merge, repeat the archive
+  Final-head validation and qualification on `b73e4be` (full SHA
+  `b73e4bef70f6f36284269e0ec741f64ec3b1141c`): `make check-fmt`,
+  `make markdownlint`, `make spelling`, `make nixie`, `make yamllint`,
+  `make actionlint`, `make test-prepare-pg-worker` and `make interrogate`
+  (100%) passed; `make lint` and `make test` passed on `f4fc6a6`, and no Rust
+  source, `Cargo.toml` or `Cargo.lock` changed after that commit, so later
+  Python-only changes were covered by direct pytest runs of
+  `tests/workflow_contracts` (364 passed; the host-only `build_footprint_test`
+  incremental-override case fails under the host compile wrapper and passes on
+  the uncached hosted runner) and `scripts/test_packaged_consumer.py`.
+  `cs delta --error-on-warnings` was clean. Eight local
+  `coderabbit review --agent` rounds on the branch were addressed; the final
+  round on `b73e4be` reported zero findings. A clean standalone clone at
+  `b73e4be` qualified the candidate archive `diesel-cte-ext-0.4.0.crate`
+  (SHA-256 `496429301a16804ffe9ebc55c9b9517ed44ddbd778767c60c970f889f5c3d577`,
+  194 files): all five consumer cases passed with no Git or unreleased path
+  dependency, `make package-crates` matched the recorded digest,
+  `release_candidate.py` recorded the candidate, `survey` returned
+  `action=publish`, `make publish-check EXPECTED_DIGESTS=...` verified the
+  dry-run publish archive, and `check-rehearsal` passed. The draft PR is #273,
+  opened at `b73e4be`; because that commit carried a checkpoint workflow-skip
+  marker, an empty commit `0928a6dc5067dd36218373122f910326ce5c3267` (same
+  tree) was pushed without a marker so pull-request CI ran on the candidate
+  tree. Hosted CI on `0928a6dc` passed: CI `build-test`, `msrv`,
+  `postgres-tests`, `feature-isolation` and `packaged-consumer`; Release dry
+  run; Fresh consumer; and CodeScene (six gates, `cs delta` locally clean).
+
+  Remaining M5 work: post the ExecPlan completeness and original-issue
+  assessments on PR #273, clear CodeRabbit's formal review, mark the PR ready,
+  and squash-merge once at equilibrium. After merge, repeat the archive
   qualification at the landing commit and requalify MXD at pinned revision
   `43b9a15301fbe6c66316c46f7c7faa67b5058732` against the extracted final
-  archive without changing MXD's live pin.
+  archive without changing MXD's live pin (MXD SQLite lane running).
 
 ## Surprises & discoveries
 
@@ -573,3 +598,8 @@ Pending.
   requalification and MXD requalification at the pinned revision. The branch
   head must be fixed before the clean-clone qualification so its archive digest
   matches the published candidate.
+- 2027-01-02: M5 final-head validation, clean-clone candidate qualification,
+  and draft PR #273 at `0928a6dc5067dd36218373122f910326ce5c3267` (tree of
+  `b73e4be`) are recorded in Progress. Remaining: assessments, formal review,
+  ready transition, merge, landing-commit qualification, and MXD
+  requalification at `43b9a15301fbe6c66316c46f7c7faa67b5058732`.
