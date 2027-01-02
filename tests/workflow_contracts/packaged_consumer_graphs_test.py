@@ -8,6 +8,7 @@ Run via ``make test-workflow-contracts``.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -241,7 +242,9 @@ def test_wrong_diesel_backend(case: CaseSpec, features: tuple[str, ...]) -> None
     ],
 )
 def test_async_trees_accept_expected_async_stack(
-    case: CaseSpec, tree, expected_features: set[str]
+    case: CaseSpec,
+    tree: Callable[[], list[PackageVersion]],
+    expected_features: set[str],
 ) -> None:
     """Async fixtures require the matching driver, runtime and backend."""
     packages = tree()

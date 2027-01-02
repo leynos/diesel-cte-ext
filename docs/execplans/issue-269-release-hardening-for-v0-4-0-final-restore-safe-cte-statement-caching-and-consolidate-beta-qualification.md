@@ -110,7 +110,7 @@ The observable outcome is that:
   observes one event across two executions and confirms the repeated rows,
   rather than counting events per execution.
 - Risk: the packaged-consumer async PostgreSQL fixture needs a server.
-  Mitigation: the CI job provisions a digests-pinned `postgres:17-alpine`
+  Mitigation: the CI job provisions a digest-pinned `postgres:17-alpine`
   health-checked service container and passes `PACKAGED_CONSUMER_POSTGRES_URL`
   only to the qualification step; locally, run a disposable server on a unique
   port and set the same variable.
@@ -267,6 +267,18 @@ The observable outcome is that:
     and `mdtablefix`). `make test-feature-isolation` passed (16 harness tests,
     including the nested feature-absence fixtures). `cargo +1.88 check --lib
     --locked --all-features` passed.
+  - M4 CodeRabbit review reported five minor findings, all repaired: the
+    Makefile now exports `PACKAGED_CONSUMER_POSTGRES_URL` as environment data
+    instead of interpolating it into a double-quoted recipe assignment, with a
+    contract test proving a literal `$` in the password survives; a typo
+    (`digest-pinned`) was corrected; the graph-test `tree` factory has a
+    `Callable` annotation; and three test docstrings gained NumPy-style
+    `Parameters` sections. After the Makefile repair, `make check-fmt`,
+    `make markdownlint`, `make spelling`, `make interrogate`, `make yamllint`,
+    `make actionlint`, the packaged/documentation contract pytest suite
+    (142 passed) and `make test-packaged-consumer` (all five cases PASS,
+    diagnostics `target/packaged-consumer/diagnostics/run-sv54yz6j`) were
+    re-run successfully.
 - [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,
   babysit to equilibrium and squash-merge.
 - [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,

@@ -11,9 +11,11 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -132,9 +134,12 @@ def test_makefile_declares_the_packaged_consumer_target() -> None:
     """The target runs the qualification script and is marked phony."""
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
     assert "\ntest-packaged-consumer:" in makefile, "Makefile lacks the target"
-    assert "PACKAGED_CONSUMER_POSTGRES_URL=\"$(PACKAGED_CONSUMER_POSTGRES_URL)\"" in (
+    assert "\nexport PACKAGED_CONSUMER_POSTGRES_URL\n" in makefile, (
+        "the Make target must export the PostgreSQL URL as environment data"
+    )
+    assert 'PACKAGED_CONSUMER_POSTGRES_URL="$(PACKAGED_CONSUMER_POSTGRES_URL)"' not in (
         makefile
-    ), "the Make target must forward the PostgreSQL URL to the gate"
+    ), "the recipe must not interpolate the URL into shell source"
     result = subprocess.run(
         ["make", "--no-print-directory", "-n", "test-packaged-consumer", "PYTHON=python3"],
         cwd=ROOT, capture_output=True, text=True, check=True,
@@ -149,6 +154,40 @@ def test_makefile_declares_the_packaged_consumer_target() -> None:
     assert "test-packaged-consumer" in names, (
         "test-packaged-consumer must be declared phony"
     )
+
+
+def test_make_target_preserves_literal_dollar_in_postgres_url(tmp_path: Path) -> None:
+    """The Make target exports the URL as data rather than shell source.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary directory for the stub qualification script.
+    """
+    url = "postgresql://user:pa$word@127.0.0.1:5432/db"
+    stub = tmp_path / "stub.py"
+    stub.write_text(
+        "import os\nprint(os.environ.get('PACKAGED_CONSUMER_POSTGRES_URL'))\n"
+    )
+    environment = {**os.environ, POSTGRES_URL_VARIABLE: url}
+    result = subprocess.run(
+        [
+            "make",
+            "--no-print-directory",
+            "--silent",
+            "test-packaged-consumer",
+            f"PYTHON={sys.executable}",
+            f"PACKAGED_CONSUMER_SCRIPT={stub}",
+            f"PACKAGED_CONSUMER_DIAGNOSTICS={tmp_path / 'diagnostics'}",
+            "CARGO=true",
+        ],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == url, result.stdout
 
 
 def test_fixture_directory_is_excluded_from_the_package() -> None:

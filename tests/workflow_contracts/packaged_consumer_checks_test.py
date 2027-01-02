@@ -151,7 +151,13 @@ def test_redact_removes_secret_values_and_ignores_empty() -> None:
 
 
 def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(tmp_path: Path) -> None:
-    """A command that echoes its environment must not leak the URL."""
+    """A command that echoes its environment must not leak the URL.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary directory for the echo command and its log.
+    """
     from packaged_consumer_cargo import CargoRunner
 
     url = "postgresql://user:secret@127.0.0.1:5432/db"
