@@ -299,7 +299,7 @@ def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(
     from packaged_consumer_cargo import CargoRunner
 
     echo = tmp_path / "echo.py"
-    printed = "".join(f"print('invalid token: {token}')\n" for token in echoed_tokens)
+    printed = "".join(f"print({f'invalid token: {token}'!r})\n" for token in echoed_tokens)
     echo.write_text(
         f"import os, sys\nprint(os.environ['{PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE}'])\n"
         f"{printed}sys.exit(1)\n"

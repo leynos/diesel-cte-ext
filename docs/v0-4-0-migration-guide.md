@@ -161,7 +161,7 @@ This is an observation about that host and configuration, not a universal rule
 about `pkg-config` or `libsqlite3-sys`; verify the emitted directive on the
 target build host rather than relying on a single variable in isolation. The
 underlying library-selection precedence when `SQLITE3_LIB_DIR` is set is
-tracked by rusqlite issue #510 and pull request #2057.
+tracked by rusqlite issue #510[^1] and pull request #2057[^2].
 
 To verify which library the finished binary actually uses, run `ldd` (or
 `readelf -d`) on the downstream executable and confirm whether `libsqlite3.so`
@@ -171,14 +171,14 @@ only what the probe found, and the `sqlite3` command-line shell's version says
 nothing about the library linked into the downstream binary.
 
 Consider the advisory scope when choosing between linkage paths.
-RUSTSEC-2026-0459 concerns the bundled SQLite copy shipped inside
+RUSTSEC-2026-0459[^3] concerns the bundled SQLite copy shipped inside
 `libsqlite3-sys` before 0.39.0; selecting a patched `libsqlite3-sys` 0.40.0
 without `bundled` avoids that copy but does not establish that an independently
 installed system SQLite is patched. The advisory also covers the
 `bundled-sqlcipher` feature of `libsqlite3-sys` 0.39.0 and 0.39.1, which
 depends on `sqlcipher-src =419.0.6`, a SQLCipher build on SQLite 3.53.4; check
 the resolved `sqlcipher-src` version in `Cargo.lock` for a bundled SQLCipher
-build (RUSTSEC-2026-0502 fixes `sqlcipher-src` from 420.0.0). The advisory
+build (RUSTSEC-2026-0502[^4] fixes `sqlcipher-src` from 420.0.0). The advisory
 references are the source for the fixed SQLite release and vulnerability
 identifier; if an installed system SQLite library predates the fixed SQLite
 release, the exposure is to the system library version, and updating it belongs
@@ -186,6 +186,11 @@ to the system distributor or consumer. `diesel-cte-ext` does not add a SQLite
 linkage workaround or change native dependency features; configure SQLite
 through the consumer manifest and build environment and patch the selected
 library through its normal distribution channel.
+
+[^1]: [rusqlite issue #510](https://github.com/rusqlite/rusqlite/issues/510)
+[^2]: [rusqlite pull request #2057](https://github.com/rusqlite/rusqlite/pull/2057)
+[^3]: [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)
+[^4]: [RUSTSEC-2026-0502](https://rustsec.org/advisories/RUSTSEC-2026-0502.html)
 
 ## Migration checklist
 
