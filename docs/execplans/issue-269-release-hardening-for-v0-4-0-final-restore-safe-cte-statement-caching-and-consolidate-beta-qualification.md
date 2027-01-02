@@ -298,7 +298,18 @@ The observable outcome is that:
   record, and the parametrized graph and checks tests document their Parameters.
   `cs delta aff48bd HEAD --error-on-warnings` and the working-tree
   `cs delta --error-on-warnings` are clean after extracting the CLI test's
-  case-result assertions and parameter docs.
+  case-result assertions and parameter docs. A second local CodeRabbit review
+  on the repaired head reported seven findings, all addressed: the release
+  guide names `docs/releases/v<version>.md`; `_credential_components` has a
+  one-line summary with the libpq rationale moved to a comment; the two
+  PostgreSQL property diagnostics use `concat!()` with explicit format
+  arguments; the async PostgreSQL cache tests share an `rstest` fixture; the
+  CLI test uses explicit `Scenario` records including `missing_url`; the job
+  contract test parses the service URL and binds its host, port, user, password
+  and database to the service definition; and the migration guide names the
+  `bundled-sqlcipher` / `sqlcipher-src =419.0.6` advisory exception and
+  `RUSTSEC-2026-0502`. The PostgreSQL lane re-ran 25 tests including both async
+  cache tests.
 
 ## Surprises & discoveries
 

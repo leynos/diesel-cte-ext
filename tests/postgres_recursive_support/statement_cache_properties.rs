@@ -74,8 +74,14 @@ fn verify_sequence(
             .map_err(|error| format!("fresh connection step {index}: {error}"))?;
         if fresh != actual {
             return Err(format!(
-                "step {index} ({columns:?}) fresh connection returned {fresh:?}, \
-                 shared connection returned {actual:?}"
+                concat!(
+                    "step {index} ({columns:?}) fresh connection returned {fresh:?}, ",
+                    "shared connection returned {actual:?}"
+                ),
+                index = index,
+                columns = columns,
+                fresh = fresh,
+                actual = actual,
             )
             .into());
         }
@@ -88,8 +94,12 @@ fn verify_sequence(
     let cached = recorder.cached_sql().len();
     if cached != distinct_keys {
         return Err(format!(
-            "expected {distinct_keys} cache insertions for distinct projection SQL, \
-             recorded {cached}"
+            concat!(
+                "expected {distinct_keys} cache insertions for distinct projection SQL, ",
+                "recorded {cached}"
+            ),
+            distinct_keys = distinct_keys,
+            cached = cached,
         )
         .into());
     }

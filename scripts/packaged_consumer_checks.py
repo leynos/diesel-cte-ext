@@ -146,12 +146,10 @@ def redact(text: str, secret: str) -> str:
 
 
 def _credential_components(secret: str) -> tuple[str, ...]:
-    """Return password forms embedded in a connection URL.
-
-    libpq may echo the raw credential text from a rejected URL, and may decode
-    percent escapes before quoting it. Redacting both forms keeps either error
-    from retaining the password.
-    """
+    """Return password forms embedded in a connection URL."""
+    # libpq may echo the raw credential text from a rejected URL, and may
+    # decode percent escapes before quoting it. Redacting both forms keeps
+    # either error from retaining the password.
     try:
         password = urlsplit(secret).password
     except ValueError:

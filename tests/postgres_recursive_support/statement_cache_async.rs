@@ -5,16 +5,18 @@
 
 use super::*;
 
-fn runtime() -> TestResult<tokio::runtime::Runtime> {
-    Ok(tokio::runtime::Builder::new_multi_thread()
+use rstest::{fixture, rstest};
+
+#[fixture]
+fn seeded_async_connection() -> TestResult<(tokio::runtime::Runtime, TemporaryDatabase, String)> {
+    let cluster = crate::shared_cluster()?;
+    let temp_db = templated_database(cluster)?;
+    let db_url = temp_db.url().to_owned();
+    let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
-        .build()?)
-}
-
-fn async_database() -> TestResult<TemporaryDatabase> {
-    let cluster = crate::shared_cluster()?;
-    Ok(templated_database(cluster)?)
+        .build()?;
+    Ok((rt, temp_db, db_url))
 }
 
 async fn async_seeded_connection(db_url: &str) -> TestResult<(AsyncPgConnection, CacheRecorder)> {
@@ -43,11 +45,11 @@ async fn load_pairs_async(
     .await
 }
 
-#[test]
-fn async_typed_with_cte_reuses_cached_statement_on_postgres() -> TestResult<()> {
-    let temp_db = async_database()?;
-    let db_url = temp_db.url().to_owned();
-    let rt = runtime()?;
+#[rstest]
+fn async_typed_with_cte_reuses_cached_statement_on_postgres(
+    seeded_async_connection: TestResult<(tokio::runtime::Runtime, TemporaryDatabase, String)>,
+) -> TestResult<()> {
+    let (rt, _temp_db, db_url) = seeded_async_connection?;
     rt.block_on(async {
         let (mut conn, recorder) = async_seeded_connection(&db_url).await?;
         let first = load_pairs_async(&mut conn, FORWARD_COLUMNS).await?;
@@ -59,11 +61,11 @@ fn async_typed_with_cte_reuses_cached_statement_on_postgres() -> TestResult<()> 
     })
 }
 
-#[test]
-fn async_identical_sql_keeps_distinct_bind_types_on_postgres() -> TestResult<()> {
-    let temp_db = async_database()?;
-    let db_url = temp_db.url().to_owned();
-    let rt = runtime()?;
+#[rstest]
+fn async_identical_sql_keeps_distinct_bind_types_on_postgres(
+    seeded_async_connection: TestResult<(tokio::runtime::Runtime, TemporaryDatabase, String)>,
+) -> TestResult<()> {
+    let (rt, _temp_db, db_url) = seeded_async_connection?;
     rt.block_on(async {
         let (mut conn, recorder) = async_seeded_connection(&db_url).await?;
         let value = 7_i32;

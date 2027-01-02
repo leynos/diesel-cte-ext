@@ -19,7 +19,7 @@ for the trust boundary.
 ## Prepare and qualify
 
 Update the manifest, both lockfiles, exact consumer requirements, changelog,
-migration examples and release notes (`docs/releases/<version>.md`). Run the
+migration examples and release notes (`docs/releases/v<version>.md`). Run the
 developer gates in order with `make check-fmt`, `make lint`, `make test`,
 `make test-documentation-contracts`, `make test-feature-isolation`,
 `make test-prepare-pg-worker`, `make test-workflow-contracts`,

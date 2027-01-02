@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -61,51 +62,72 @@ def _assert_no_case_result(summary: str) -> None:
             )
 
 
-@pytest.mark.parametrize(
-    "scenario,status,expected",
-    [
-        ("success", 0, "postgres-async: PASS"),
-        (
-            "wrong-test",
-            1,
-            "postgres-baseline: FAIL postgres-baseline: expected "
-            "tests::recursive_sequence_returns_rows",
-        ),
-        ("missing-archive", 1, "FAILED: cargo package did not create"),
-        (
-            "test-failure",
-            1,
-            "postgres-baseline: cargo test failed with status 1",
-        ),
-        (
-            "test-skipped",
-            1,
-            "postgres-baseline: expected tests::recursive_sequence_returns_rows to pass",
-        ),
-        (
-            "success",
-            1,
-            "postgres-baseline: PACKAGED_CONSUMER_POSTGRES_URL must name the "
-            "disposable PostgreSQL test database",
-        ),
-    ],
+@dataclass(frozen=True)
+class Scenario:
+    """One packaged-consumer CLI outcome to execute and check.
+
+    Parameters
+    ----------
+    scenario : str
+        Fake Cargo scenario name.
+    status : int
+        Expected process exit status.
+    expected : str
+        Diagnostic fragment the summary must contain.
+    missing_url : bool, default=False
+        Whether the run must omit the PostgreSQL test database URL.
+    """
+
+    scenario: str
+    status: int
+    expected: str
+    missing_url: bool = False
+
+
+SCENARIOS = (
+    Scenario("success", 0, "postgres-async: PASS"),
+    Scenario(
+        "wrong-test",
+        1,
+        "postgres-baseline: FAIL postgres-baseline: expected "
+        "tests::recursive_sequence_returns_rows",
+    ),
+    Scenario("missing-archive", 1, "FAILED: cargo package did not create"),
+    Scenario(
+        "test-failure",
+        1,
+        "postgres-baseline: cargo test failed with status 1",
+    ),
+    Scenario(
+        "test-skipped",
+        1,
+        "postgres-baseline: expected tests::recursive_sequence_returns_rows to pass",
+    ),
+    Scenario(
+        "success",
+        1,
+        "postgres-baseline: PACKAGED_CONSUMER_POSTGRES_URL must name the "
+        "disposable PostgreSQL test database",
+        missing_url=True,
+    ),
 )
-def test_main_reports_qualification_outcome(
-    checkout: Path, scenario: str, status: int, expected: str
-) -> None:
+
+
+@pytest.mark.parametrize("case", SCENARIOS)
+def test_main_reports_qualification_outcome(checkout: Path, case: Scenario) -> None:
     """Distinguish a rejected case from an error before consumer execution.
 
     Parameters
     ----------
     checkout : Path
         Temporary checkout holding the manifest and fixture templates.
-    scenario : str
-        Fake Cargo scenario to execute.
-    status : int
-        Expected process exit status.
-    expected : str
-        Diagnostic fragment the summary must contain.
+    case : Scenario
+        CLI outcome to execute and check.
     """
+    scenario = case.scenario
+    status = case.status
+    expected = case.expected
+    missing_url = case.missing_url
     launcher = shlex.join(
         [
             sys.executable,
@@ -115,7 +137,6 @@ def test_main_reports_qualification_outcome(
     )
     reports = checkout / "reports"
     environment = {**os.environ, "PACKAGED_CONSUMER_POSTGRES_URL": POSTGRES_URL}
-    missing_url = expected.startswith("postgres-baseline: PACKAGED_CONSUMER_POSTGRES_URL")
     if missing_url:
         environment.pop("PACKAGED_CONSUMER_POSTGRES_URL")
     result = main(

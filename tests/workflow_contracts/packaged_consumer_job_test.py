@@ -17,6 +17,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -79,11 +80,26 @@ def test_the_job_provisions_a_health_checked_postgresql_service() -> None:
     for key in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"):
         assert env.get(key), f"the service must define {key}"
     ports = service.get("ports")
-    assert isinstance(ports, list) and any("5432" in str(port) for port in ports), ports
+    assert ports == ["5432:5432"], ports
+
+
+def _service_contract() -> tuple[dict[str, str], int]:
+    """Return the PostgreSQL service environment and published host port."""
+    services = _job().get("services")
+    assert isinstance(services, dict), "packaged-consumer must declare services"
+    service = services.get(SERVICE_NAME)
+    assert isinstance(service, dict), f"missing {SERVICE_NAME} service: {services}"
+    env = service.get("env")
+    assert isinstance(env, dict), service
+    ports = service.get("ports")
+    assert isinstance(ports, list) and len(ports) == 1, ports
+    host_port, container_port = str(ports[0]).split(":", 1)
+    assert container_port == "5432", ports
+    return env, int(host_port)
 
 
 def test_the_job_passes_the_service_url_only_to_the_test_step() -> None:
-    """The PostgreSQL URL reaches the gate and is not stored as a job variable."""
+    """The PostgreSQL URL matches the service and is not a job variable."""
     job = _job()
     job_env = job.get("env")
     assert isinstance(job_env, dict), job_env
@@ -91,8 +107,15 @@ def test_the_job_passes_the_service_url_only_to_the_test_step() -> None:
     env = _step_named(STEP_NAME).get("env")
     assert isinstance(env, dict), f"{STEP_NAME} must set env"
     url = env.get(POSTGRES_URL_VARIABLE)
-    assert isinstance(url, str) and url.startswith("postgresql://"), url
-    assert "127.0.0.1:5432" in url, url
+    assert isinstance(url, str), url
+    parsed = urlsplit(url)
+    service_env, host_port = _service_contract()
+    assert parsed.scheme == "postgresql", url
+    assert parsed.hostname == "127.0.0.1", url
+    assert parsed.port == host_port, (url, host_port)
+    assert parsed.username == service_env["POSTGRES_USER"], url
+    assert parsed.password == service_env["POSTGRES_PASSWORD"], url
+    assert parsed.path == "/" + str(service_env["POSTGRES_DB"]), url
 
 
 def test_the_upload_step_never_exports_the_database_url() -> None:
