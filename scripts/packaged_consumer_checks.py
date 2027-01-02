@@ -166,17 +166,23 @@ def _uri_remainder(secret: str) -> str | None:
     return remainder if separator else None
 
 
+def _authority_span(remainder: str) -> int:
+    """Return the end of the authority before any path title separator."""
+    return remainder.find("/") if "/" in remainder else len(remainder)
+
+
 def _userinfo_password_forms(secret: str) -> tuple[str, ...]:
     """Return password forms from the authority userinfo."""
     remainder = _uri_remainder(secret)
     if remainder is None:
         return ()
-    # libpq reads the authority through `@` without URL fragment rules, so a
-    # raw `#` stays inside a password that urlsplit would discard as a fragment.
-    authority = remainder.split("/", 1)[0].split("?", 1)[0]
-    userinfo, separator, _ = authority.rpartition("@")
-    if not (separator and userinfo):
+    # libpq reads the password up to the first `@` in the authority, without
+    # treating a raw `?` or `#` before it as a delimiter.
+    authority = remainder[:_authority_span(remainder)]
+    at = authority.find("@")
+    if at < 0:
         return ()
+    userinfo = authority[:at]
     _, colon, password = userinfo.partition(":")
     return _password_forms(password) if colon else ()
 
@@ -190,9 +196,7 @@ def _query_password_forms(secret: str) -> tuple[str, ...]:
     if not (separator and query):
         return ()
     return tuple(
-        form
-        for fragment in query.split("&")
-        for form in _password_query_forms(fragment)
+        form for fragment in query.split("&") for form in _password_query_forms(fragment)
     )
 
 
