@@ -52,12 +52,26 @@ fn async_typed_with_cte_reuses_cached_statement_on_postgres(
     let (rt, _temp_db, db_url) = seeded_async_connection?;
     rt.block_on(async {
         let (mut conn, recorder) = async_seeded_connection(&db_url).await?;
-        let first = load_pairs_async(&mut conn, FORWARD_COLUMNS).await?;
-        let second = load_pairs_async(&mut conn, FORWARD_COLUMNS).await?;
-        ensure_equal("async rows", &first, &vec![(1, 30)])?;
-        ensure_equal("async repeat rows", &second, &vec![(1, 30)])?;
-        ensure_equal("async cache insertions", &recorder.cached_sql().len(), &1)?;
-        ensure_equal("async query starts", &recorder.started_count(), &2)
+        // A, B, A alternates the runtime column lists and repeats A so the
+        // async connection must keep projections separate and reuse the cached
+        // statement for the repeated list.
+        let mut rows = Vec::new();
+        for columns in [FORWARD_COLUMNS, SWAPPED_COLUMNS, FORWARD_COLUMNS] {
+            let actual = load_pairs_async(&mut conn, columns).await?;
+            ensure_equal(
+                "async projection rows",
+                &actual,
+                &expected_projection(columns),
+            )?;
+            rows.push(actual);
+        }
+        ensure_equal(
+            "async distinct projections",
+            &rows,
+            &vec![vec![(1, 30)], vec![(30, 1)], vec![(1, 30)]],
+        )?;
+        ensure_equal("async cache insertions", &recorder.cached_sql().len(), &2)?;
+        ensure_equal("async query starts", &recorder.started_count(), &3)
     })
 }
 

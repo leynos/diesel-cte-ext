@@ -213,8 +213,12 @@ fn typed_with_cte_queries_honour_their_runtime_column_lists(
     people_connection: TestResult<SqliteConnection>,
 ) -> TestResult<()> {
     let mut conn = people_connection?;
+    let recorder = CacheRecorder::new();
+    conn.set_instrumentation(recorder.clone());
 
     // `pairs (a, b)` binds id -> a, age -> b; `pairs (b, a)` binds id -> b, age -> a.
+    // The A, B, A sequence proves each runtime column list returns its own
+    // projection and that A reuses its cached statement on the third execution.
     ensure_equal(
         "pairs (a, b)",
         &load_pairs(&mut conn, &["a", "b"])?,
@@ -225,7 +229,18 @@ fn typed_with_cte_queries_honour_their_runtime_column_lists(
         "pairs (b, a)",
         &load_pairs(&mut conn, &["b", "a"])?,
         &vec![(30, 1)],
-    )
+    )?;
+    ensure_equal(
+        "pairs (a, b) again",
+        &load_pairs(&mut conn, &["a", "b"])?,
+        &vec![(1, 30)],
+    )?;
+    ensure_equal(
+        "cache insertions for two runtime projections",
+        &recorder.cached_sql().len(),
+        &2,
+    )?;
+    ensure_equal("projection query starts", &recorder.started_count(), &3)
 }
 
 #[test]
@@ -316,12 +331,17 @@ mod async_sqlite {
             let recorder = CacheRecorder::new();
             conn.set_instrumentation(recorder.clone());
 
+            // A, B, A alternates the runtime column lists and repeats A so the
+            // async wrapper must both keep projections separate and reuse the
+            // cached statement for the repeated list.
             let first = load_pairs_async(&mut conn, &["a", "b"]).await?;
-            let second = load_pairs_async(&mut conn, &["a", "b"]).await?;
+            let second = load_pairs_async(&mut conn, &["b", "a"]).await?;
+            let third = load_pairs_async(&mut conn, &["a", "b"]).await?;
             ensure_equal("async rows", &first, &vec![(1, 30)])?;
-            ensure_equal("async repeat rows", &second, &vec![(1, 30)])?;
-            ensure_equal("async cache insertions", &recorder.cached_sql().len(), &1)?;
-            ensure_equal("async query starts", &recorder.started_count(), &2)
+            ensure_equal("async swapped rows", &second, &vec![(30, 1)])?;
+            ensure_equal("async repeated rows", &third, &vec![(1, 30)])?;
+            ensure_equal("async cache insertions", &recorder.cached_sql().len(), &2)?;
+            ensure_equal("async query starts", &recorder.started_count(), &3)
         })
     }
 }

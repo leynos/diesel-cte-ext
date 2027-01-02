@@ -328,18 +328,23 @@ The observable outcome is that:
   `b73e4bef70f6f36284269e0ec741f64ec3b1141c`): `make check-fmt`,
   `make markdownlint`, `make spelling`, `make nixie`, `make yamllint`,
   `make actionlint`, `make test-prepare-pg-worker` and `make interrogate`
-  (100%) passed; `make lint` and `make test` passed on `f4fc6a6`, and no Rust
-  source, `Cargo.toml` or `Cargo.lock` changed after that commit, so later
-  Python-only changes were covered by direct pytest runs of
-  `tests/workflow_contracts` (364 passed; the host-only `build_footprint_test`
-  incremental-override case fails under the host compile wrapper and passes on
-  the uncached hosted runner) and `scripts/test_packaged_consumer.py`.
-  `cs delta --error-on-warnings` was clean. Eight local
-  `coderabbit review --agent` rounds on the branch were addressed; the final
-  round on `b73e4be` reported zero findings. A clean standalone clone at
-  `b73e4be` qualified the candidate archive `diesel-cte-ext-0.4.0.crate`
-  (SHA-256 `496429301a16804ffe9ebc55c9b9517ed44ddbd778767c60c970f889f5c3d577`,
-  194 files): all five consumer cases passed with no Git or unreleased path
+  (100%) passed; `make lint` and `make test` passed on `f4fc6a6`. No Rust
+  source, `Cargo.toml` or `Cargo.lock` changed after `f4fc6a6`; the changes
+  after that commit are the `Makefile`, the migration guide, and Python
+  packaging scripts and contract tests (`scripts/packaged_consumer_checks.py`,
+  `scripts/test_packaged_consumer.py`,
+  `tests/workflow_contracts/packaged_consumer_checks_test.py` and
+  `tests/workflow_contracts/packaged_consumer_job_test.py`), covered by direct
+  pytest runs of `tests/workflow_contracts` (364 passed; the host-only
+  `build_footprint_test` incremental-override case fails under the host compile
+  wrapper and passes on the uncached hosted runner) and
+  `scripts/test_packaged_consumer.py`. `cs delta --error-on-warnings` was
+  clean. Eight local `coderabbit review --agent` rounds on the branch were
+  addressed; the final round on `b73e4be` reported zero findings. A clean
+  standalone clone at `b73e4be` qualified the candidate archive
+  `diesel-cte-ext-0.4.0.crate` (SHA-256
+  `496429301a16804ffe9ebc55c9b9517ed44ddbd778767c60c970f889f5c3d577`, 194
+  files): all five consumer cases passed with no Git or unreleased path
   dependency, `make package-crates` matched the recorded digest,
   `release_candidate.py` recorded the candidate, `survey` returned
   `action=publish`, `make publish-check EXPECTED_DIGESTS=...` verified the
@@ -351,12 +356,73 @@ The observable outcome is that:
   `postgres-tests`, `feature-isolation` and `packaged-consumer`; Release dry
   run; Fresh consumer; and CodeScene (six gates, `cs delta` locally clean).
 
-  Remaining M5 work: post the ExecPlan completeness and original-issue
-  assessments on PR #273, clear CodeRabbit's formal review, mark the PR ready,
-  and squash-merge once at equilibrium. After merge, repeat the archive
-  qualification at the landing commit and requalify MXD at pinned revision
-  `43b9a15301fbe6c66316c46f7c7faa67b5058732` against the extracted final
-  archive without changing MXD's live pin (MXD SQLite lane running).
+  Post-assessment repairs on `84c1d5b` (2027-01-02): the ExecPlan assessment
+  (`execplan-269-84c1d5b-m5`, verdict incomplete) and original-issue assessment
+  (`issue-269-84c1d5b-m5`, verdict incomplete) reported no production-code
+  defect and asked for three things, all addressed before the next push:
+  - Deterministic A, B, A projection alternation on synchronous SQLite and both
+    async paths. `tests/sqlite_statement_cache.rs` now runs A, B, A on the
+    synchronous connection and asserts each projection's rows plus two cache
+    insertions and three query starts; its async SQLite test runs A, B, A with
+    the swapped rows, two insertions and three starts; and
+    `tests/postgres_recursive_support/statement_cache_async.rs` runs FORWARD,
+    SWAPPED, FORWARD on one async PostgreSQL connection with per-step rows, two
+    insertions and three starts. The synchronous PostgreSQL test already ran
+    A, B, A, B.
+  - Static-query-ID negative control, run in a disposable copy of the candidate
+    worktree with `WithCte::QueryId = Self` and `HAS_STATIC_QUERY_ID = true`.
+    SQLite cache target: 6 passed, 2 failed. The deterministic test failed at
+    `pairs (b, a)` with `expected [(30, 1)], got [(1, 30)]` and the property
+    test failed at step 1 `(["b", "a"])` with `expected [(30, 1)], got [(1,
+    30)]`, minimal input `[Forward, Swapped]`. PostgreSQL target: 22 passed, 3
+    failed. The synchronous projection test failed at step 1 with `expected
+    [(30, 1)], got [(1, 30)]`, the async PostgreSQL test failed with `async
+    projection rows: expected [(30, 1)], got [(1, 30)]`, and the property test
+    failed at step 1 `(["a", "b"])` with `expected [(1, 30)], got [(30, 1)]`,
+    minimal input `[Swapped, Forward]`. The async SQLite test still passes under
+    that control because `diesel-async` 0.10.1's `SyncConnectionWrapper` wraps
+    the query in Diesel's `CollectedQuery`, whose `QueryId` is `()` and
+    `HAS_STATIC_QUERY_ID` is `false`, so the wrapper's cache key does not use
+    the CTE's `QueryId`; async SQLite projection separation is instead
+    demonstrated by the per-step rows and cache counts, while async PostgreSQL
+    does discriminate against static identity. Receipts: scratch
+    `evidence/pr-273-review/negative-controls/run-static-id-control.sh`,
+    `static-id-control-final.log`, `static-id-control-final.summary`,
+    `static-id-control-postgres.log` and `static-id-control-postgres.status`.
+    The beta1 blanket-opt-out control remains the M1 red result of 0 `CacheQuery`
+    events.
+  - MXD requalification against the extracted v0.4.0 final archive (SHA-256
+    `496429301a16804ffe9ebc55c9b9517ed44ddbd778767c60c970f889f5c3d577`) at
+    pinned revision `43b9a15301fbe6c66316c46f7c7faa67b5058732`, in a disposable
+    clone with only the workspace dependency replaced by exact `=0.4.0` path
+    dependency and offline lockfile update; MXD's live pin stays
+    `=0.4.0-beta1`. `make test-sqlite` passed: 656 passed, 3 skipped across 40
+    binaries, including the five `cte_statement_cache` tests and the CTE path
+    scenarios (bundle/category paths, empty-database root lookup, file node
+    paths, article transaction rollback, repeated CTE queries, empty database
+    file paths, article lookup negative controls, legacy upgrade preserving CTE
+    paths, property and recursive-builder tests). `make test-postgres` passed:
+    571 passed, 3 skipped across 40 binaries plus 58 `test-util` library tests,
+    including both `cte_statement_cache_postgres` tests, the eight
+    `cte_path_tests::postgres_entry` scenarios, recursive builder tests and
+    legacy upgrade backfill. `pgtestkit` 0.9.1's per-cluster data directories
+    required a private `PG_EMBED_ROOT`; an earlier attempt with one explicit
+    `PG_DATA_DIR` failed `initdb` with "directory exists but is not empty"
+    because nextest runs one process per test against that single directory, an
+    environment mismatch rather than an archive defect. Receipts:
+    `/home/leynos/.cache/dcte7-mxd-final/evidence/test-sqlite.log` (status 0),
+    `test-postgres-derived.log`, its `.summary` and status 0.
+
+  Remaining M5 work: commit and push the A, B, A tests and this plan update,
+  run the local gates on the new head (`make check-fmt`, `make lint`,
+  `make test`, `make test-postgres`, `make test-feature-isolation`) and hosted
+  CI, qualify the new candidate archive at that head by a clean-clone run of
+  the full release evidence sequence, then post candidate-bound follow-ups to
+  both assessments, clear CodeRabbit's formal review, mark the PR ready, and
+  squash-merge once at equilibrium. After merge, repeat the archive
+  qualification at the landing commit, record the release readiness without
+  publishing, and reconcile issue #262; publication remains a separate
+  owner-authorized action.
 
 ## Surprises & discoveries
 
@@ -603,3 +669,13 @@ Pending.
   `b73e4be`) are recorded in Progress. Remaining: assessments, formal review,
   ready transition, merge, landing-commit qualification, and MXD
   requalification at `43b9a15301fbe6c66316c46f7c7faa67b5058732`.
+- 2027-01-02: Post-assessment repairs recorded in Progress: A, B, A
+  alternation on synchronous SQLite and both async paths; the static-query-ID
+  negative control with its receipts and the `CollectedQuery` explanation for
+  the async SQLite pass; the corrected description of changes after `f4fc6a6`
+  (Makefile, migration guide, Python scripts and contract tests, not
+  Python-only); and the completed MXD SQLite and PostgreSQL requalification
+  against the extracted final archive at pinned revision `43b9a153`. The head
+  moves to a new commit carrying the test changes, so the candidate archive
+  digest must be requalified at that head and at the landing commit before
+  publication.
