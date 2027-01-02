@@ -46,6 +46,20 @@ PASSING_CASES = (
 )
 
 
+def _assert_all_cases_pass(summary: str) -> None:
+    """Require a pass line for every consumer in a successful run."""
+    for name in PASSING_CASES:
+        assert f"{name}: PASS" in summary, f"missing {name} result in {summary}"
+
+
+def _assert_no_case_failure(summary: str) -> None:
+    """Require a preflight refusal to stop before any consumer runs."""
+    for name in PASSING_CASES:
+        assert f"{name}: FAIL" not in summary, (
+            f"a missing URL must fail before packaging or consumers: {summary}"
+        )
+
+
 @pytest.mark.parametrize(
     "scenario,status,expected",
     [
@@ -109,11 +123,7 @@ def test_main_reports_qualification_outcome(
         f"unexpected exit status {result} for {scenario}: {summary}"
     )
     assert expected in summary, f"missing {expected!r} in {summary}"
-    if scenario == "success" and not missing_url:
-        for name in PASSING_CASES:
-            assert f"{name}: PASS" in summary, f"missing {name} result in {summary}"
     if missing_url:
-        for name in PASSING_CASES:
-            assert f"{name}: FAIL" not in summary, (
-                f"a missing URL must fail before packaging or consumers: {summary}"
-            )
+        _assert_no_case_failure(summary)
+    elif scenario == "success":
+        _assert_all_cases_pass(summary)
