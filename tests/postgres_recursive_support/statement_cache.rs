@@ -110,15 +110,19 @@ fn load_pairs(
     Ok(rows)
 }
 
+type SeededConnection = TestResult<(TemporaryDatabase, diesel::pg::PgConnection, CacheRecorder)>;
+
 #[fixture]
-fn seeded_connection() -> TestResult<(diesel::pg::PgConnection, TemporaryDatabase, CacheRecorder)> {
+fn seeded_connection() -> SeededConnection {
     let cluster = crate::shared_cluster()?;
     let temp_db = templated_database(cluster)?;
     let mut conn = cluster.connection().diesel_connection(temp_db.name())?;
     conn.batch_execute(PEOPLE_DDL)?;
     let recorder = CacheRecorder::new();
     conn.set_instrumentation(recorder.clone());
-    Ok((conn, temp_db, recorder))
+    // The guard is dropped after the connection so its database can be
+    // dropped cleanly; Rust drops tuple bindings in reverse order.
+    Ok((temp_db, conn, recorder))
 }
 
 fn prepared_parameter_types(
@@ -158,9 +162,9 @@ fn assert_distinct_parameter_types(statements: &[PreparedParameterTypes]) -> Tes
 
 #[rstest]
 fn typed_with_cte_projections_honour_runtime_column_lists_on_postgres(
-    seeded_connection: TestResult<(diesel::pg::PgConnection, TemporaryDatabase, CacheRecorder)>,
+    seeded_connection: SeededConnection,
 ) -> TestResult<()> {
-    let (mut conn, _temp_db, recorder) = seeded_connection?;
+    let (_temp_db, mut conn, recorder) = seeded_connection?;
     for (index, columns) in [
         FORWARD_COLUMNS,
         SWAPPED_COLUMNS,
@@ -188,9 +192,9 @@ fn typed_with_cte_projections_honour_runtime_column_lists_on_postgres(
 
 #[rstest]
 fn typed_with_cte_queries_with_identical_sql_keep_distinct_bind_types(
-    seeded_connection: TestResult<(diesel::pg::PgConnection, TemporaryDatabase, CacheRecorder)>,
+    seeded_connection: SeededConnection,
 ) -> TestResult<()> {
-    let (mut conn, _temp_db, recorder) = seeded_connection?;
+    let (_temp_db, mut conn, recorder) = seeded_connection?;
 
     let value = 7_i32;
     let int_query = conn.with_cte(
@@ -247,9 +251,9 @@ fn typed_with_cte_queries_with_identical_sql_keep_distinct_bind_types(
 
 #[rstest]
 fn uncacheable_with_cte_fragments_bypass_cache_on_postgres(
-    seeded_connection: TestResult<(diesel::pg::PgConnection, TemporaryDatabase, CacheRecorder)>,
+    seeded_connection: SeededConnection,
 ) -> TestResult<()> {
-    let (mut conn, _temp_db, recorder) = seeded_connection?;
+    let (_temp_db, mut conn, recorder) = seeded_connection?;
 
     let load = |connection: &mut diesel::pg::PgConnection| -> TestResult<i32> {
         let value: i32 = DieselRunQueryDsl::get_result(
