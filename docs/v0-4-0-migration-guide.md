@@ -159,7 +159,9 @@ let `libsqlite3-sys` use its fallback path, which emitted
 `cargo:rustc-link-lib=static=sqlite3` for the archive under `SQLITE3_LIB_DIR`.
 This is an observation about that host and configuration, not a universal rule
 about `pkg-config` or `libsqlite3-sys`; verify the emitted directive on the
-target build host rather than relying on a single variable in isolation.
+target build host rather than relying on a single variable in isolation. The
+underlying library-selection precedence when `SQLITE3_LIB_DIR` is set is
+tracked by rusqlite issue #510 and pull request #2057.
 
 To verify which library the finished binary actually uses, run `ldd` (or
 `readelf -d`) on the downstream executable and confirm whether `libsqlite3.so`
@@ -176,14 +178,14 @@ installed system SQLite is patched. The advisory also covers the
 `bundled-sqlcipher` feature of `libsqlite3-sys` 0.39.0 and 0.39.1, which
 depends on `sqlcipher-src =419.0.6`, a SQLCipher build on SQLite 3.53.4; check
 the resolved `sqlcipher-src` version in `Cargo.lock` for a bundled SQLCipher
-build (RUSTSEC-2026-0502 fixes `sqlcipher-src` from 420.0.0). If an installed
-system SQLite library predates the fixed SQLite release (3.54.0 for
-CVE-2026-119375, tracked by rusqlite issue #510 and pull request #2057), the
-exposure is to the system library version, and updating it belongs to the
-system distributor or consumer. `diesel-cte-ext` does not add a SQLite linkage
-workaround or change native dependency features; configure SQLite through the
-consumer manifest and build environment and patch the selected library through
-its normal distribution channel.
+build (RUSTSEC-2026-0502 fixes `sqlcipher-src` from 420.0.0). The advisory
+references are the source for the fixed SQLite release and vulnerability
+identifier; if an installed system SQLite library predates the fixed SQLite
+release, the exposure is to the system library version, and updating it belongs
+to the system distributor or consumer. `diesel-cte-ext` does not add a SQLite
+linkage workaround or change native dependency features; configure SQLite
+through the consumer manifest and build environment and patch the selected
+library through its normal distribution channel.
 
 ## Migration checklist
 

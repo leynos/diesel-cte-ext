@@ -123,7 +123,8 @@ def redact(text: str, secret: str) -> str:
 
     Connection URLs may also appear echoed as just their credential component,
     such as the password libpq names when it rejects a percent-encoded token,
-    so a URL secret redacts its full value and its userinfo password.
+    so a URL secret redacts its full value and its userinfo or query password
+    components.
 
     Parameters
     ----------
@@ -145,6 +146,32 @@ def redact(text: str, secret: str) -> str:
     return redacted
 
 
+def _query_password_pairs(secret: str) -> tuple[str, ...]:
+    """Return raw and decoded values for ``password`` query parameters."""
+    return tuple(
+        form
+        for fragment in urlsplit(secret).query.split("&")
+        for form in _password_query_forms(fragment)
+    )
+
+
+def _password_query_forms(fragment: str) -> tuple[str, ...]:
+    """Return the password spellings carried by one query fragment."""
+    key, separator, raw = fragment.partition("=")
+    if not _is_password_value(key, separator, raw):
+        return ()
+    decoded = unquote(raw)
+    # libpq may echo either the URL spelling or its decoded form.
+    return (raw, decoded) if decoded != raw else (raw,)
+
+
+def _is_password_value(key: str, separator: str, raw: str) -> bool:
+    """Return whether a query fragment names a non-empty password."""
+    if not (separator and raw):
+        return False
+    return key.lower() == "password"
+
+
 def _credential_components(secret: str) -> tuple[str, ...]:
     """Return password forms embedded in a connection URL."""
     # libpq may echo the raw credential text from a rejected URL, and may
@@ -154,6 +181,12 @@ def _credential_components(secret: str) -> tuple[str, ...]:
         password = urlsplit(secret).password
     except ValueError:
         return ()
+    userinfo = _password_forms(password)
+    return tuple(dict.fromkeys((*userinfo, *_query_password_pairs(secret))))
+
+
+def _password_forms(password: str | None) -> tuple[str, ...]:
+    """Return the raw and decoded forms of a userinfo password."""
     if not password:
         return ()
     decoded = unquote(password)

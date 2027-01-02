@@ -172,21 +172,66 @@ def test_redact_removes_secret_values_and_ignores_empty() -> None:
     ), "a malformed URL password echoed alone must still be redacted"
 
 
-def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(tmp_path: Path) -> None:
-    """A command that echoes its environment must not leak the URL.
+@pytest.mark.parametrize(
+    ("url", "echoes"),
+    [
+        ("postgresql://tester@127.0.0.1/test?password=pa%zz", ("pa%zz",)),
+        (
+            "postgresql://tester@127.0.0.1/test?password=pa%20word",
+            ("pa%20word", "pa word"),
+        ),
+    ],
+)
+def test_redact_removes_query_password_forms(
+    url: str, echoes: tuple[str, ...]
+) -> None:
+    """A query-string password is redacted in its raw and decoded forms.
+
+    Parameters
+    ----------
+    url : str
+        Connection URL carrying a password query parameter.
+    echoes : tuple[str, ...]
+        Password spellings that a driver error can quote.
+    """
+    for echoed in echoes:
+        assert redact(f'invalid token: "{echoed}"', url) == (
+            'invalid token: "[redacted]"'
+        ), f"query password form {echoed!r} must be redacted"
+
+
+@pytest.mark.parametrize(
+    ("url", "echoed_tokens"),
+    [
+        ("postgresql://user:secret@127.0.0.1:5432/db", ("secret",)),
+        ("postgresql://tester@127.0.0.1/test?password=pa%zz", ("pa%zz",)),
+        (
+            "postgresql://tester@127.0.0.1/test?password=pa%20word",
+            ("pa%20word", "pa word"),
+        ),
+    ],
+)
+def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(
+    tmp_path: Path, url: str, echoed_tokens: tuple[str, ...]
+) -> None:
+    """A command that echoes its environment must not leak the URL or password.
 
     Parameters
     ----------
     tmp_path : Path
         Temporary directory for the echo command and its log.
+    url : str
+        PostgreSQL connection URL supplied through the environment.
+    echoed_tokens : tuple[str, ...]
+        Password spellings the failing command prints.
     """
     from packaged_consumer_cargo import CargoRunner
 
-    url = "postgresql://user:secret@127.0.0.1:5432/db"
     echo = tmp_path / "echo.py"
+    printed = "".join(f"print('invalid token: {token}')\n" for token in echoed_tokens)
     echo.write_text(
         f"import os, sys\nprint(os.environ['{PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE}'])\n"
-        "print('invalid token: secret')\nsys.exit(1)\n"
+        f"{printed}sys.exit(1)\n"
     )
     runner = CargoRunner(
         [sys.executable, str(echo)], tmp_path,
@@ -195,13 +240,15 @@ def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(tmp_path: Path) 
     log = tmp_path / "run.log"
     with pytest.raises(QualificationError) as caught:
         runner.run(["test"], log, "consumer")
-    assert url not in log.read_text(), "retained logs must redact the URL"
-    assert "secret" not in log.read_text(), "retained logs must redact the password"
-    assert "[redacted]" in log.read_text(), "redaction marker must appear in logs"
-    assert url not in str(caught.value), "failure summaries must redact the URL"
-    assert "secret" not in str(caught.value), (
-        "failure summaries must redact the password component"
-    )
+    log_text = log.read_text()
+    error_text = str(caught.value)
+    assert url not in log_text, "retained logs must redact the URL"
+    assert url not in error_text, "failure summaries must redact the URL"
+    for token in echoed_tokens:
+        assert token not in log_text, f"retained logs must redact {token!r}"
+        assert token not in error_text, f"failure summaries must redact {token!r}"
+    assert "[redacted]" in log_text, "redaction marker must appear in logs"
+    assert "[redacted]" in error_text, "redaction marker must appear in errors"
 
 
 def test_bounded_keeps_head_and_tail() -> None:
