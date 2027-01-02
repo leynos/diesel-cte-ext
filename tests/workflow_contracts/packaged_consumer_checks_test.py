@@ -209,6 +209,18 @@ def test_redact_removes_secret_values_and_ignores_empty() -> None:
             "postgresql://user:p%3Fss%25word@localhost/db",
             ("p%3Fss%25word", "p?ss%word"),
         ),
+        (
+            "postgresql://u:pre?fix@localhost/db?password=secret%zz",
+            ("secret%zz",),
+        ),
+        (
+            "postgresql://u:pa\\ss%zz@localhost/db",
+            ("pa\\ss%zz", "pa\\\\ss%zz"),
+        ),
+        (
+            'postgresql://u:pa"ss%zz@localhost/db',
+            ('pa"ss%zz', 'pa\\"ss%zz'),
+        ),
     ],
 )
 def test_redact_removes_query_password_forms(
@@ -252,6 +264,18 @@ def test_redact_replaces_overlapping_password_forms_once() -> None:
         ),
         ("postgresql://u:pa#ss%zz@localhost/db", ("pa#ss%zz",)),
         ("postgresql://user:p?ss%zz@localhost/db", ("p?ss%zz",)),
+        (
+            "postgresql://u:pre?fix@localhost/db?password=secret%zz",
+            ("secret%zz",),
+        ),
+        (
+            "postgresql://u:pa\\ss%zz@localhost/db",
+            ("pa\\ss%zz", "pa\\\\ss%zz"),
+        ),
+        (
+            'postgresql://u:pa"ss%zz@localhost/db',
+            ('pa"ss%zz', 'pa\\"ss%zz'),
+        ),
         (
             "postgresql://u:pa@localhost/db?password=pa%zzword",
             ("pa%zzword",),

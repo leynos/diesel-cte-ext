@@ -150,14 +150,16 @@ def redact(text: str, secret: str) -> str:
 def _credential_components(secret: str) -> tuple[str, ...]:
     """Return the URL and its password forms, longest first."""
     # libpq may echo the raw credential text from a rejected URL, and may
-    # decode percent escapes before quoting it. Matching the longest form
-    # first keeps overlapping userinfo and query passwords from leaking.
+    # decode percent escapes before quoting it. Debug output also escapes
+    # backslashes and quotes. Matching the longest form first keeps
+    # overlapping userinfo and query passwords from leaking.
     forms = [
         secret,
         *_userinfo_password_forms(secret),
         *_query_password_forms(secret),
     ]
-    return tuple(sorted(set(forms) - {""}, key=len, reverse=True))
+    escaped = [form.replace("\\", "\\\\").replace('"', '\\"') for form in forms]
+    return tuple(sorted(set(forms + escaped) - {""}, key=len, reverse=True))
 
 
 def _uri_remainder(secret: str) -> str | None:
@@ -171,6 +173,13 @@ def _authority_span(remainder: str) -> int:
     return remainder.find("/") if "/" in remainder else len(remainder)
 
 
+def _userinfo_end(remainder: str) -> int:
+    """Return the index just after the userinfo, or zero without one."""
+    authority = remainder[:_authority_span(remainder)]
+    at = authority.find("@")
+    return at + 1 if at >= 0 else 0
+
+
 def _userinfo_password_forms(secret: str) -> tuple[str, ...]:
     """Return password forms from the authority userinfo."""
     remainder = _uri_remainder(secret)
@@ -178,12 +187,8 @@ def _userinfo_password_forms(secret: str) -> tuple[str, ...]:
         return ()
     # libpq reads the password up to the first `@` in the authority, without
     # treating a raw `?` or `#` before it as a delimiter.
-    authority = remainder[:_authority_span(remainder)]
-    at = authority.find("@")
-    if at < 0:
-        return ()
-    userinfo = authority[:at]
-    _, colon, password = userinfo.partition(":")
+    end = _userinfo_end(remainder)
+    _, colon, password = remainder[:end].rpartition("@")[0].partition(":")
     return _password_forms(password) if colon else ()
 
 
@@ -192,7 +197,9 @@ def _query_password_forms(secret: str) -> tuple[str, ...]:
     remainder = _uri_remainder(secret)
     if remainder is None:
         return ()
-    _, separator, query = remainder.partition("?")
+    # A `?` before the first `@` in the authority belongs to the userinfo
+    # password; only a later `?` starts the query.
+    _, separator, query = remainder[_userinfo_end(remainder) :].partition("?")
     if not (separator and query):
         return ()
     return tuple(

@@ -288,8 +288,13 @@ The observable outcome is that:
   `make spelling`, `make test-prepare-pg-worker`, `make yamllint`,
   `make actionlint` and `make interrogate` (100%) passed; the direct pytest run
   of `tests/workflow_contracts` reported 341 passed and only the host-only
-  `build_footprint_test.py::test_the_documented_incremental_override_turns_incremental_back_on`
-  failure under the host `build-limits-rustc` wrapper. The local
+  failure of:
+
+  ```text
+  build_footprint_test.py::test_the_documented_incremental_override_turns_incremental_back_on
+  ```
+
+  under the host `build-limits-rustc` wrapper. The local
   `coderabbit review --agent` on `94dc88d` over `aff48bd` reported two minor
   findings and one unverified documentation finding; all three were repaired:
   `redact()` now removes the URL's password component (raw and percent-decoded,
