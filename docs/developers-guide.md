@@ -472,7 +472,10 @@ rejects patches, path or source overrides, configuration includes and
 command-line configuration overrides. After resolution it records the lockfile
 sources in `sources.txt` and accepts only crates.io dependencies apart from the
 two local packages. The archive module checks the packaged manifest, and the
-runner extracts it for each case. Hypothesis 6.151.9 exercises diagnostic byte
+runner extracts it for each case. `packaged_consumer_redaction.py` owns URL and
+credential-component redaction for retained logs and failure summaries;
+`packaged_consumer_checks.py` holds the shared case definitions, error type and
+diagnostic truncation helper. Hypothesis 6.151.9 exercises diagnostic byte
 limits, numeric version ordering and tree parsing in the workflow contract
 suite.
 

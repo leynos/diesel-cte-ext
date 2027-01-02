@@ -17,8 +17,8 @@ from packaged_consumer_checks import (
     PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE,
     QualificationError,
     bounded,
-    redact,
 )
+from packaged_consumer_redaction import redact
 from packaged_consumer_process import ProcessOutput, ProcessRequest, run_bounded
 
 

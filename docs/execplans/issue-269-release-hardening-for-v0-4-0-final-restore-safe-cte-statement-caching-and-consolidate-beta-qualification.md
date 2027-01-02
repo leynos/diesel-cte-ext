@@ -464,10 +464,36 @@ The observable outcome is that:
     run, Fresh consumer and CodeScene; `cs delta aff48bd 467ad26
     --error-on-warnings` was clean.
 
-  Remaining M5 work: post a candidate-bound follow-up to both assessments
-  recording the reconciled `467ad26` digest, the new-archive MXD receipts and
-  the local gate receipts; clear CodeRabbit's formal review; mark the PR ready;
-  and squash-merge once at equilibrium. After merge, repeat the archive
+  Post-follow-up repairs at `5a42a67` (2027-01-02): the candidate-bound
+  assessments `execplan-269-5a42a67-m5` and `issue-269-5a42a67-m5` found no
+  further production-code defect or test omission; both asked for the Context
+  and orientation baseline wording, pre-merge checks, and final/landing
+  qualification. Correction and disposition:
+  - Corrected `src/cte.rs` in Context and orientation to describe the blanket
+    `unsafe_to_cache_prepared()` call as pre-M1 baseline behaviour.
+  - CodeRabbit's pre-merge checks on `5a42a67` reported Unit Architecture
+    (error: extract the secret-redaction helpers from
+    `packaged_consumer_checks.py`) and User-Facing Documentation (warning:
+    document prepared-statement caching in `docs/users-guide.md`). The
+    redaction helpers and their tests moved to
+    `scripts/packaged_consumer_redaction.py` and
+    `tests/workflow_contracts/packaged_consumer_redaction_test.py`;
+    `docs/users-guide.md` gained a "Prepared-statement caching" section;
+    `docs/developers-guide.md` records the split.
+  - Local repairs passed `make check-fmt`, `make markdownlint`, `make spelling`,
+    `make interrogate` (100%) and the direct `tests/workflow_contracts` pytest
+    run (369 passed; the recorded host-only `build_footprint_test`
+    incremental-override failure remains). Because the repairs change tracked
+    files, the candidate archive digest and MXD qualification receipts for the
+    repaired head are to be produced after committing that head; the `467ad26`
+    receipts remain scoped to that revision.
+
+  Remaining M5 work: commit and push the pre-merge repairs, run the repaired
+  head's candidate archive qualification and MXD requalification at pinned
+  revision `43b9a15301fbe6c66316c46f7c7faa67b5058732`, clear the CodeRabbit
+  pre-merge rows and obtained candidate-bound assessment confirmation, mark the
+  PR ready, and complete the formal review and squash-merge once at
+  equilibrium. After merge, repeat the package and release dry-run
   qualification at the landing commit, record the release readiness without
   publishing, and reconcile issue #262; publication remains a separate
   owner-authorized action.
@@ -542,10 +568,11 @@ The observable outcome is that:
 
 Key files:
 
-- `src/cte.rs`: `WithCte::walk_ast` currently calls
-  `out.unsafe_to_cache_prepared()` unconditionally (lines 250-264) with an
-  incorrect SQL-text-only comment. `WithCte` and `WithRecursive` both have
-  `HAS_STATIC_QUERY_ID = false`.
+- `src/cte.rs`: baseline `WithCte::walk_ast` (before M1) called
+  `out.unsafe_to_cache_prepared()` unconditionally with an incorrect
+  SQL-text-only comment; M1 removed that call and replaced the comment with the
+  Diesel `StatementCacheKey::Sql { sql, bind_types }` contract. `WithCte` and
+  `WithRecursive` both have `HAS_STATIC_QUERY_ID = false`.
 - `tests/sqlite_statement_cache.rs`: existing typed and raw-SQL SQLite cache
   tests.
 - `tests/sqlite_recursive.rs`: recursive, UNION/UNION ALL and async SQLite
@@ -735,3 +762,12 @@ Pending.
   passed/3 skipped plus 58 `test-util`). Local gates and hosted CI on `467ad26`
   are recorded. Remaining: follow-up assessment replies, formal review, ready
   transition, merge, landing-commit qualification and issue #262 reconciliation.
+- 2027-01-02: Corrected the `src/cte.rs` entry in Context and orientation to
+  describe the blanket `unsafe_to_cache_prepared()` call as baseline (pre-M1)
+  behaviour, since M1 removed it and replaced the comment. The plan now names
+  the candidate archive and MXD qualification by revision explicitly: the
+  `abeed232…` archive identifies the tree at `467ad26`; a docs-only commit
+  changes the packaged archive because the ExecPlan is included in the crate and
+  `.cargo_vcs_info.json` embeds the commit SHA. The final candidate archive,
+  MXD requalification and release dry run are therefore identified at the
+  landing revision after merge.

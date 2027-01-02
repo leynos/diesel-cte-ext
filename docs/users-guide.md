@@ -231,6 +231,28 @@ async fn parent_category_ids_async(
 }
 ```
 
+## Prepared-statement caching
+
+Cacheable `WithCte` and `WithRecursive` queries use Diesel's prepared-statement
+cache on the connection they run on. The extension adds no cache, cache key, or
+global state of its own: caching follows Diesel's normal query-fragment
+contract, so typed expressions such as `Bound` and `SelectStatement` remain
+cacheable, while a fragment that marks itself unsafe to cache, such as
+`SqlLiteral` from `diesel::dsl::sql`, opts the whole statement out.
+
+Both CTE builders report a non-static query identity (`QueryId = ()` and
+`HAS_STATIC_QUERY_ID = false`). Their SQL depends on runtime values that the
+Rust type does not capture: the CTE name, the runtime column list, and, for
+recursive CTEs, whether the recursive term uses `UNION` or `UNION ALL`. On
+Diesel 2.4 and `diesel-async` 0.10, Diesel therefore keys a non-static cached
+statement by both rendered SQL and bind SQL types. Alternating runtime CTE
+names or column lists cannot reuse an incompatible prepared statement, and two
+queries with identical rendered SQL but different bind types receive separate
+entries. The decision and its safeguards are recorded in
+[ADR 0008](adrs/adr-0008-delegate-prepared-statement-cacheability.md), with
+implementation details in the
+[developer guide](developers-guide.md#prepared-statement-caching).
+
 ## DSL-built CTEs
 
 When a recursive step references the CTE itself, declare a `table!` schema
