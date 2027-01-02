@@ -391,7 +391,8 @@ The observable outcome is that:
     `static-id-control-postgres.log` and `static-id-control-postgres.status`.
     The beta1 blanket-opt-out control remains the M1 red result of 0 `CacheQuery`
     events.
-  - MXD requalification against the extracted v0.4.0 final archive (SHA-256
+  - MXD requalification against the `b73e4be` extracted v0.4.0 final archive
+    (SHA-256
     `496429301a16804ffe9ebc55c9b9517ed44ddbd778767c60c970f889f5c3d577`) at
     pinned revision `43b9a15301fbe6c66316c46f7c7faa67b5058732`, in a disposable
     clone with only the workspace dependency replaced by exact `=0.4.0` path
@@ -411,15 +412,62 @@ The observable outcome is that:
     because nextest runs one process per test against that single directory, an
     environment mismatch rather than an archive defect. Receipts:
     `/home/leynos/.cache/dcte7-mxd-final/evidence/test-sqlite.log` (status 0),
-    `test-postgres-derived.log`, its `.summary` and status 0.
+    `test-postgres-derived.log`, its `.summary` and status 0. That run remains
+    scoped to the `b73e4be` archive; it is not treated as covering the
+    `467ad26` archive.
 
-  Remaining M5 work: commit and push the A, B, A tests and this plan update,
-  run the local gates on the new head (`make check-fmt`, `make lint`,
-  `make test`, `make test-postgres`, `make test-feature-isolation`) and hosted
-  CI, qualify the new candidate archive at that head by a clean-clone run of
-  the full release evidence sequence, then post candidate-bound follow-ups to
-  both assessments, clear CodeRabbit's formal review, mark the PR ready, and
-  squash-merge once at equilibrium. After merge, repeat the archive
+  Candidate qualification and requalification at `467ad26` (full SHA
+  `467ad26392dd765c6d6023ae164fa81c9f23f766`), 2027-01-02:
+  - A clean standalone clone at `467ad26` qualified the candidate archive
+    `diesel-cte-ext-0.4.0.crate` (SHA-256
+    `abeed23279c0687aa79827953dcdc8fb14eedff53be7b0bd14ad08f71f09b290`, 194
+    files, `.cargo_vcs_info.json` sha1 `467ad26392dd765c6d6023ae164fa81c9f23f766`).
+    All five fresh resolver-2 consumer cases (`sqlite-baseline`,
+    `sqlite-bundled`, `postgres-baseline`, `sqlite-async`, `postgres-async`)
+    passed with no Git or unreleased path dependency; resolved versions were
+    Diesel 2.4.1, `libsqlite3-sys` 0.40.0 (system) or 0.39.1 (bundled),
+    `diesel-async` 0.10.1, `pq-sys` 0.7.10, `tokio` 1.55.1 and
+    `tokio-postgres` 0.7.19. `make package-crates` matched the recorded digest,
+    `release_candidate.py record --commit 467ad26... --tag v0.4.0` recorded the
+    candidate, the archive inventory listed 194 files, `survey` returned
+    `action=publish`, `make publish-check EXPECTED_DIGESTS=...` (with
+    `LADING_SKIP_PREFLIGHT=true`) verified the dry-run publish archive, and
+    `check-rehearsal` passed. Receipts under
+    `/home/leynos/.lody/repos/github---leynos---diesel-cte-ext.scratch/evidence/issue-269-candidate-467ad26392dd765c6d6023ae164fa81c9f23f766/`:
+    `candidate.json`, `consumers/run-gurwncld` (all five PASS), `digests`,
+    `inventory`, `survey`, `rehearsal` and `passed` (equal to `467ad26`). An
+    earlier qualification attempt in the same directory failed `postgres-baseline`
+    because the wrapper wrote embedded quotes into `PACKAGED_CONSUMER_POSTGRES_URL`;
+    the fixed URL env was used for the passing run.
+  - MXD requalification against the extracted `467ad26` archive (SHA-256
+    `abeed23279c0687aa79827953dcdc8fb14eedff53be7b0bd14ad08f71f09b290`) at
+    pinned revision `43b9a15301fbe6c66316c46f7c7faa67b5058732`, in a disposable
+    clone with only the workspace dependency replaced by exact `=0.4.0` path
+    dependency to the extracted archive and offline lockfile update;
+    `cargo metadata --offline --locked` confirmed the path dependency;
+    MXD's live pin stays `=0.4.0-beta1`. `make test-sqlite` passed: 656 passed,
+    3 skipped, including the five `cte_statement_cache` tests. `make test-postgres`
+    passed: 571 passed, 3 skipped plus 58 `test-util` library tests, including
+    both `cte_statement_cache_postgres` tests, using a private
+    `PG_EMBED_ROOT` with `PG_PASSWORD` and the pinned `pg_worker`. Receipts:
+    `/home/leynos/.cache/dcte7-mxd-final/evidence/test-sqlite-abeed232.log`
+    (status 0) and `test-postgres-abeed232.log` (status 0).
+  - Local gates on `467ad26`: `make check-fmt`, `make lint` (docs, Clippy with
+    all targets and features, and Whitaker), `make test` (including 25
+    PostgreSQL tests, 8 SQLite statement-cache tests with the A, B, A paths,
+    trybuild, documentation contracts and examples), `make test-postgres`
+    (25 passed, 0 failed on the committed head), `make markdownlint`,
+    `make spelling`, `make nixie` and `make test-feature-isolation` (16 passed)
+    all passed. The PostgreSQL lane also ran 25 tests directly with the
+    private `PG_EMBED_ROOT`. Hosted CI on `467ad26` passed `build-test`, `msrv`,
+    `postgres-tests`, `feature-isolation`, `packaged-consumer`, the Release dry
+    run, Fresh consumer and CodeScene; `cs delta aff48bd 467ad26
+    --error-on-warnings` was clean.
+
+  Remaining M5 work: post a candidate-bound follow-up to both assessments
+  recording the reconciled `467ad26` digest, the new-archive MXD receipts and
+  the local gate receipts; clear CodeRabbit's formal review; mark the PR ready;
+  and squash-merge once at equilibrium. After merge, repeat the archive
   qualification at the landing commit, record the release readiness without
   publishing, and reconcile issue #262; publication remains a separate
   owner-authorized action.
@@ -679,3 +727,11 @@ Pending.
   moves to a new commit carrying the test changes, so the candidate archive
   digest must be requalified at that head and at the landing commit before
   publication.
+- 2027-01-02: Reconciled the post-assessment qualification evidence at
+  `467ad26`. The `49642930…` MXD run is retained for the `b73e4be` archive and
+  the new `467ad26` archive (`abeed232…`) has its own clean-clone candidate
+  qualification receipts (`action=publish`, digest match, rehearsal pass) and
+  MXD requalification receipts (SQLite 656 passed/3 skipped; PostgreSQL 571
+  passed/3 skipped plus 58 `test-util`). Local gates and hosted CI on `467ad26`
+  are recorded. Remaining: follow-up assessment replies, formal review, ready
+  transition, merge, landing-commit qualification and issue #262 reconciliation.
