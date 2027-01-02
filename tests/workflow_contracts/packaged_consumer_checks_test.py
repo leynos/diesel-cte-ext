@@ -115,7 +115,19 @@ def test_inspect_archive_rejects_leaked_fixtures(tmp_path: Path) -> None:
 def test_inspect_archive_rejects_contract_changes(
     tmp_path: Path, old: str, new: str, message: str
 ) -> None:
-    """The packaged manifest keeps its MSRV, dependency line, and defaults."""
+    """The packaged manifest keeps its MSRV, dependency line, and defaults.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary directory for the candidate archive.
+    old : str
+        Manifest fragment to corrupt.
+    new : str
+        Replacement that must be rejected.
+    message : str
+        Diagnostic fragment identifying the contract.
+    """
     archive = _archive(tmp_path, _manifest().replace(old, new, 1))
 
     with pytest.raises(QualificationError, match=message):
@@ -147,7 +159,17 @@ def test_redact_removes_secret_values_and_ignores_empty() -> None:
     assert redact(f"connect {url} failed", url) == "connect [redacted] failed", (
         "every secret occurrence must be replaced"
     )
+    assert redact("invalid token: secret", url) == "invalid token: [redacted]", (
+        "the password component alone must also be replaced"
+    )
     assert redact("plain", "") == "plain", "an empty secret leaves text unchanged"
+    assert redact("plain", "postgresql://user@127.0.0.1/db") == "plain", (
+        "a URL without a password leaves text unchanged"
+    )
+    malformed = "postgresql://user:pa%zzword@127.0.0.1:5432/db"
+    assert redact('invalid percent-encoded token: "pa%zzword"', malformed) == (
+        'invalid percent-encoded token: "[redacted]"'
+    ), "a malformed URL password echoed alone must still be redacted"
 
 
 def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(tmp_path: Path) -> None:
@@ -164,7 +186,7 @@ def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(tmp_path: Path) 
     echo = tmp_path / "echo.py"
     echo.write_text(
         f"import os, sys\nprint(os.environ['{PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE}'])\n"
-        "sys.exit(1)\n"
+        "print('invalid token: secret')\nsys.exit(1)\n"
     )
     runner = CargoRunner(
         [sys.executable, str(echo)], tmp_path,
@@ -174,8 +196,12 @@ def test_cargo_runner_redacts_postgres_url_from_logs_and_errors(tmp_path: Path) 
     with pytest.raises(QualificationError) as caught:
         runner.run(["test"], log, "consumer")
     assert url not in log.read_text(), "retained logs must redact the URL"
+    assert "secret" not in log.read_text(), "retained logs must redact the password"
     assert "[redacted]" in log.read_text(), "redaction marker must appear in logs"
     assert url not in str(caught.value), "failure summaries must redact the URL"
+    assert "secret" not in str(caught.value), (
+        "failure summaries must redact the password component"
+    )
 
 
 def test_bounded_keeps_head_and_tail() -> None:
@@ -203,7 +229,13 @@ def test_relative_cargo_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 @pytest.mark.parametrize("directory", ["ordinary", 'quote"here', r"back\slash", "emoji-🚀"])
 def test_candidate_path_round_trip(directory: str) -> None:
-    """The rendered dependency must preserve the exact extracted path."""
+    """The rendered dependency must preserve the exact extracted path.
+
+    Parameters
+    ----------
+    directory : str
+        Directory name with characters that need TOML escaping.
+    """
     path = Path("/tmp") / directory
     template = '[dependencies]\ndiesel-cte-ext = { version = "=0.3.0", path = ".." }'
     dependency = tomllib.loads(render_manifest(template, path, "0.4.0"))["dependencies"]

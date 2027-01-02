@@ -549,7 +549,8 @@ PostgreSQL service container, passes its database URL to
 diagnostics directory with `actions/upload-artifact` using `if: always()`, so a
 failure retains the exact resolver or compiler diagnostic. The service is local
 to qualification, its URL is passed only to the test step, and the gate redacts
-the URL value from retained command logs and failure summaries.
+the URL value and its password component from retained command logs and failure
+summaries.
 
 The fixture directories are listed in the root package's `exclude`, and the
 script inspects the `.crate` archive for both `tests/feature_isolation/` and

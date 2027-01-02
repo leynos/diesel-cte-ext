@@ -52,12 +52,13 @@ def _assert_all_cases_pass(summary: str) -> None:
         assert f"{name}: PASS" in summary, f"missing {name} result in {summary}"
 
 
-def _assert_no_case_failure(summary: str) -> None:
-    """Require a preflight refusal to stop before any consumer runs."""
+def _assert_no_case_result(summary: str) -> None:
+    """Require a preflight refusal to stop before any consumer reports."""
     for name in PASSING_CASES:
-        assert f"{name}: FAIL" not in summary, (
-            f"a missing URL must fail before packaging or consumers: {summary}"
-        )
+        for status in ("PASS", "FAIL"):
+            assert f"{name}: {status}" not in summary, (
+                f"a missing URL must fail before packaging or consumers: {summary}"
+            )
 
 
 @pytest.mark.parametrize(
@@ -92,7 +93,19 @@ def _assert_no_case_failure(summary: str) -> None:
 def test_main_reports_qualification_outcome(
     checkout: Path, scenario: str, status: int, expected: str
 ) -> None:
-    """Distinguish a rejected case from an error before consumer execution."""
+    """Distinguish a rejected case from an error before consumer execution.
+
+    Parameters
+    ----------
+    checkout : Path
+        Temporary checkout holding the manifest and fixture templates.
+    scenario : str
+        Fake Cargo scenario to execute.
+    status : int
+        Expected process exit status.
+    expected : str
+        Diagnostic fragment the summary must contain.
+    """
     launcher = shlex.join(
         [
             sys.executable,
@@ -124,6 +137,6 @@ def test_main_reports_qualification_outcome(
     )
     assert expected in summary, f"missing {expected!r} in {summary}"
     if missing_url:
-        _assert_no_case_failure(summary)
+        _assert_no_case_result(summary)
     elif scenario == "success":
         _assert_all_cases_pass(summary)

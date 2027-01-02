@@ -280,9 +280,25 @@ The observable outcome is that:
     diagnostics `target/packaged-consumer/diagnostics/run-sv54yz6j`) were
     re-run successfully.
 - [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,
-  babysit to equilibrium and squash-merge.
-- [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,
-  babysit to equilibrium and squash-merge.
+  babysit to equilibrium and squash-merge. Local gates on the M5 checkpoint
+  (`94dc88d`): `make test` passed (13 test binaries, including 2 trybuild, 29
+  build-standard and 91 unit tests, 25 PostgreSQL tests, 8 SQLite recursive and
+  8 SQLite statement-cache tests, plus 3 examples and the 10 documentation
+  contracts tests); `make check-fmt`, `make markdownlint` (0 issues),
+  `make spelling`, `make test-prepare-pg-worker`, `make yamllint`,
+  `make actionlint` and `make interrogate` (100%) passed; the direct pytest run
+  of `tests/workflow_contracts` reported 341 passed and only the host-only
+  `build_footprint_test.py::test_the_documented_incremental_override_turns_incremental_back_on`
+  failure under the host `build-limits-rustc` wrapper. The local
+  `coderabbit review --agent` on `94dc88d` over `aff48bd` reported two minor
+  findings and one unverified documentation finding; all three were repaired:
+  `redact()` now removes the URL's password component (raw and percent-decoded,
+  including malformed percent escapes) from retained logs and failure
+  summaries, the missing-URL CLI test rejects any consumer `PASS` or `FAIL`
+  record, and the parametrized graph and checks tests document their Parameters.
+  `cs delta aff48bd HEAD --error-on-warnings` and the working-tree
+  `cs delta --error-on-warnings` are clean after extracting the CLI test's
+  case-result assertions and parameter docs.
 
 ## Surprises & discoveries
 
@@ -510,3 +526,9 @@ Pending.
   contract negative-control fix was added after the M4 implementation and
   `make test-feature-isolation` plus the Rust 1.88 check remained to finish
   before the M4 commit.
+- 2027-01-02: M5 local validation and review preparations: full `make test`
+  and documentation/tooling gates passed on `94dc88d`; the clean-clone packaged
+  consumer and release-candidate qualification are to run from a standalone
+  clone at the final candidate commit; the M5 CodeRabbit repairs (password
+  component redaction, missing-URL CLI assertion and parameter docstrings) were
+  validated locally and committed on top of `94dc88d`.

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
+from urllib.parse import unquote, urlsplit
 
 MAX_LOG_BYTES = 256 * 1024
 PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE = "PACKAGED_CONSUMER_POSTGRES_URL"
@@ -120,6 +121,10 @@ def require_postgres_url(
 def redact(text: str, secret: str) -> str:
     """Replace every occurrence of a non-empty secret value.
 
+    Connection URLs may also appear echoed as just their credential component,
+    such as the password libpq names when it rejects a percent-encoded token,
+    so a URL secret redacts its full value and its userinfo password.
+
     Parameters
     ----------
     text : str
@@ -134,7 +139,27 @@ def redact(text: str, secret: str) -> str:
     """
     if not secret:
         return text
-    return text.replace(secret, "[redacted]")
+    redacted = text.replace(secret, "[redacted]")
+    for component in _credential_components(secret):
+        redacted = redacted.replace(component, "[redacted]")
+    return redacted
+
+
+def _credential_components(secret: str) -> tuple[str, ...]:
+    """Return password forms embedded in a connection URL.
+
+    libpq may echo the raw credential text from a rejected URL, and may decode
+    percent escapes before quoting it. Redacting both forms keeps either error
+    from retaining the password.
+    """
+    try:
+        password = urlsplit(secret).password
+    except ValueError:
+        return ()
+    if not password:
+        return ()
+    decoded = unquote(password)
+    return (password, decoded) if decoded != password else (password,)
 
 
 def bounded(text: str, limit: int = MAX_LOG_BYTES) -> str:

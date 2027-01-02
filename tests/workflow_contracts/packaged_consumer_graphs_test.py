@@ -126,7 +126,13 @@ def test_tree_parser_merges_repeated_packages() -> None:
 
 @pytest.mark.parametrize("case", [SQLITE_CASE, BUNDLED_CASE])
 def test_sqlite_tree_accepts_baseline_and_bundled(case: CaseSpec) -> None:
-    """A clean SQLite tree passes and reports the selected versions."""
+    """A clean SQLite tree passes and reports the selected versions.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        SQLite fixture definition to verify.
+    """
     packages = _sqlite_tree()
     if case.bundled:
         packages[2] = _package("libsqlite3-sys", "0.39.0", "bundled")
@@ -227,7 +233,15 @@ def test_ascii_tree_branches() -> None:
      (SQLITE_CASE, ("std",)), (POSTGRES_CASE, ("std",))],
 )
 def test_wrong_diesel_backend(case: CaseSpec, features: tuple[str, ...]) -> None:
-    """An isolated native tree cannot excuse incorrect Diesel features."""
+    """An isolated native tree cannot excuse incorrect Diesel features.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        Fixture whose backend the Diesel features must match.
+    features : tuple of str
+        Diesel features to reject for the selected backend.
+    """
     packages = _sqlite_tree() if case.backend == "sqlite" else _postgres_tree()
     packages[1] = _package("diesel", "2.4.1", *features)
     with pytest.raises(QualificationError, match="must select only"):
@@ -246,7 +260,17 @@ def test_async_trees_accept_expected_async_stack(
     tree: Callable[[], list[PackageVersion]],
     expected_features: set[str],
 ) -> None:
-    """Async fixtures require the matching driver, runtime and backend."""
+    """Async fixtures require the matching driver, runtime and backend.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        Asynchronous fixture definition to verify.
+    tree : callable
+        Factory returning a valid asynchronous normal dependency tree.
+    expected_features : set of str
+        Exact extension features the fixture must select.
+    """
     packages = tree()
     selected = verify_tree(case, packages, "0.4.0")
 
