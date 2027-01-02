@@ -309,7 +309,23 @@ The observable outcome is that:
   and database to the service definition; and the migration guide names the
   `bundled-sqlcipher` / `sqlcipher-src =419.0.6` advisory exception and
   `RUSTSEC-2026-0502`. The PostgreSQL lane re-ran 25 tests including both async
-  cache tests.
+  cache tests. A third local CodeRabbit review on `1695d74` reported one minor
+  finding: the `TemporaryDatabase` guard in the PostgreSQL statement-cache
+  tests was dropped before the connection because tuples drop in reverse order.
+  The seeded fixture now returns
+  `(TemporaryDatabase, PgConnection, CacheRecorder)` and each test binds
+  `let (_temp_db, mut conn, recorder) = …`, so the temporary database is
+  removed only after its connection closes. The PostgreSQL lane re-ran 25 tests
+  with no cleanup warnings and the fix was committed as `60005cc`.
+
+  Remaining M5 work: finish the final-head gates after the documentation
+  updates, run a final local CodeRabbit pass, qualify the candidate archive
+  from a clean standalone clone at the final branch head using the disposable
+  PostgreSQL service and the Lading rehearsal, open the draft PR, and babysit
+  to equilibrium and squash-merge. After merge, repeat the archive
+  qualification at the landing commit and requalify MXD at pinned revision
+  `43b9a15301fbe6c66316c46f7c7faa67b5058732` against the extracted final
+  archive without changing MXD's live pin.
 
 ## Surprises & discoveries
 
@@ -543,3 +559,11 @@ Pending.
   clone at the final candidate commit; the M5 CodeRabbit repairs (password
   component redaction, missing-URL CLI assertion and parameter docstrings) were
   validated locally and committed on top of `94dc88d`.
+- 2027-01-02: Recorded the third M5 CodeRabbit repair (drop the temporary
+  PostgreSQL database only after its connection in the statement-cache tests)
+  and the remaining qualification sequence: final-head gates and local
+  CodeRabbit pass, clean-clone candidate qualification with the disposable
+  PostgreSQL service, draft PR and delivery, then landing-commit
+  requalification and MXD requalification at the pinned revision. The branch
+  head must be fixed before the clean-clone qualification so its archive digest
+  matches the published candidate.
