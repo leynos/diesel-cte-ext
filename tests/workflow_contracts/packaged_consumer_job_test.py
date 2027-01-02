@@ -25,6 +25,8 @@ JOB_NAME = "packaged-consumer"
 STEP_NAME = "Test packaged consumers"
 UPLOAD_NAME = "Upload packaged consumer diagnostics"
 DIAGNOSTICS_PATH = "target/packaged-consumer/diagnostics"
+SERVICE_NAME = "postgres"
+POSTGRES_URL_VARIABLE = "PACKAGED_CONSUMER_POSTGRES_URL"
 
 
 def _job() -> dict[str, object]:
@@ -53,6 +55,49 @@ def test_the_job_runs_the_packaged_consumer_target() -> None:
     """The gate runs the same Make target as the developer workflow."""
     step = _step_named(STEP_NAME)
     assert step["run"] == "make test-packaged-consumer", step
+
+
+def test_the_job_provisions_a_health_checked_postgresql_service() -> None:
+    """The two PostgreSQL fixtures need a disposable, healthy server."""
+    services = _job().get("services")
+    assert isinstance(services, dict), "packaged-consumer must declare services"
+    service = services.get(SERVICE_NAME)
+    assert isinstance(service, dict), f"missing {SERVICE_NAME} service: {services}"
+    image = service.get("image")
+    assert isinstance(image, str), service
+    assert image.startswith("postgres:17-alpine@sha256:"), (
+        "the PostgreSQL service must be pinned by image digest"
+    )
+    options = service.get("options")
+    assert isinstance(options, str), "the service must define health options"
+    assert "--health-cmd" in options and "pg_isready" in options, options
+    assert "--health-retries" in options, options
+    env = service.get("env")
+    assert isinstance(env, dict), service
+    for key in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"):
+        assert env.get(key), f"the service must define {key}"
+    ports = service.get("ports")
+    assert isinstance(ports, list) and any("5432" in str(port) for port in ports), ports
+
+
+def test_the_job_passes_the_service_url_only_to_the_test_step() -> None:
+    """The PostgreSQL URL reaches the gate and is not stored as a job variable."""
+    job = _job()
+    job_env = job.get("env")
+    assert isinstance(job_env, dict), job_env
+    assert POSTGRES_URL_VARIABLE not in job_env, job_env
+    env = _step_named(STEP_NAME).get("env")
+    assert isinstance(env, dict), f"{STEP_NAME} must set env"
+    url = env.get(POSTGRES_URL_VARIABLE)
+    assert isinstance(url, str) and url.startswith("postgresql://"), url
+    assert "127.0.0.1:5432" in url, url
+
+
+def test_the_upload_step_never_exports_the_database_url() -> None:
+    """Retained diagnostics must not receive the service credentials."""
+    upload = _step_named(UPLOAD_NAME)
+    env = upload.get("env")
+    assert not isinstance(env, dict) or POSTGRES_URL_VARIABLE not in env, upload
 
 
 def test_the_job_checks_out_without_credentials() -> None:
@@ -87,6 +132,9 @@ def test_makefile_declares_the_packaged_consumer_target() -> None:
     """The target runs the qualification script and is marked phony."""
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
     assert "\ntest-packaged-consumer:" in makefile, "Makefile lacks the target"
+    assert "PACKAGED_CONSUMER_POSTGRES_URL=\"$(PACKAGED_CONSUMER_POSTGRES_URL)\"" in (
+        makefile
+    ), "the Make target must forward the PostgreSQL URL to the gate"
     result = subprocess.run(
         ["make", "--no-print-directory", "-n", "test-packaged-consumer", "PYTHON=python3"],
         cwd=ROOT, capture_output=True, text=True, check=True,
@@ -107,3 +155,35 @@ def test_fixture_directory_is_excluded_from_the_package() -> None:
     """The downstream fixtures stay outside the published archive."""
     manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
     assert '"tests/packaged_consumer"' in manifest, manifest
+
+
+def test_the_five_fixture_templates_are_unlocked_and_exact() -> None:
+    """Every packaged fixture pins the final archive and carries no lockfile."""
+    import tomllib
+
+    fixtures = ROOT / "tests" / "packaged_consumer"
+    names = [
+        "sqlite-baseline",
+        "sqlite-bundled",
+        "postgres-baseline",
+        "sqlite-async",
+        "postgres-async",
+    ]
+    directories = sorted(path.name for path in fixtures.iterdir() if path.is_dir())
+    assert directories == sorted(names), directories
+    for name in names:
+        directory = fixtures / name
+        assert not (directory / "Cargo.lock").exists(), f"{name} must be unlocked"
+        manifest = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8"))
+        dependency = manifest["dependencies"]["diesel-cte-ext"]
+        assert dependency["version"] == "=0.4.0", (name, dependency)
+        assert dependency["default-features"] is False, (name, dependency)
+        expected = {name.split("-")[0]}
+        if name.endswith("-async"):
+            expected.add("async")
+            assert manifest["dependencies"]["diesel-async"] == {
+                "version": "0.10",
+                "default-features": False,
+            }, (name, manifest["dependencies"]["diesel-async"])
+            assert "tokio" in manifest["dependencies"], name
+        assert set(dependency["features"]) == expected, (name, dependency)

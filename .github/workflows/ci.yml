@@ -142,6 +142,23 @@ jobs:
       contents: read
     env:
       CARGO_TERM_COLOR: always
+    services:
+      # The PostgreSQL fixtures execute minimal CTEs against a disposable
+      # server. The digest pins the postgres:17-alpine image index; a missing
+      # or unreachable service fails the required gate.
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: packaged_consumer
+          POSTGRES_PASSWORD: packaged_consumer
+          POSTGRES_DB: packaged_consumer
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U packaged_consumer -d packaged_consumer"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -155,6 +172,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libsqlite3-dev libpq-dev pkg-config
       - name: Test packaged consumers
+        env:
+          PACKAGED_CONSUMER_POSTGRES_URL: postgresql://packaged_consumer:packaged_consumer@127.0.0.1:5432/packaged_consumer
         run: make test-packaged-consumer
       - name: Upload packaged consumer diagnostics
         if: always()

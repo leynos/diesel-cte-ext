@@ -449,7 +449,7 @@ dependency to the extracted archive, then runs Cargo from the consumer
 directory, so the checkout's `.cargo/config.toml` and lockfile cannot affect
 resolution.
 
-The three fixture crates sit outside the workspace, so `cargo fmt --all` skips
+The five fixture crates sit outside the workspace, so `cargo fmt --all` skips
 them. Both `make fmt` and `make check-fmt` run `rustfmt --edition 2024` on
 `tests/packaged_consumer/*/src/lib.rs`. The check adds `--check`.
 
@@ -458,7 +458,10 @@ Override `RUSTFMT` (default `rustfmt`) to select the fixture formatter. For
 `PACKAGED_CONSUMER_SCRIPT` to `$(CURDIR)/scripts/test_packaged_consumer.py`, and
 `PACKAGED_CONSUMER_DIAGNOSTICS` to
 `$(CURDIR)/target/packaged-consumer/diagnostics`. Pass overrides on the Make
-command line.
+command line. Both PostgreSQL fixture cases also require
+`PACKAGED_CONSUMER_POSTGRES_URL` to name a reachable disposable PostgreSQL test
+database; the qualification fails before packaging when that variable is
+missing or empty.
 
 The gate uses the shared Cargo cache. Configuration checks use the child
 environment's `CARGO_HOME` or the `.cargo` directory under its absolute `HOME`.
@@ -481,25 +484,30 @@ evidence even when qualification fails.
 
 The gate keeps command execution local to `CargoRunner`, which binds Cargo to a
 working directory and environment. `ConsumerContext` shares archive and output
-paths across the three cases. Each case extracts its own copy and uses a
+paths across the five cases. Each case extracts its own copy and uses a
 separate build directory.
 
-The three fixtures are `sqlite-baseline`, `sqlite-bundled`, and
-`postgres-baseline`. Each declares an explicit resolver-2 workspace, no
-existing lockfile, no patches or dependency overrides, and no root
-dev-dependencies. The package dependency uses an exact `=0.4.0-beta1` version
-and only one backend feature. The bundled SQLite fixture also requires
-`libsqlite3-sys = "~0.39.0"` with the `bundled` feature. For each fixture the
-script runs `cargo generate-lockfile` online, then asserts the normal graph from
-`cargo tree --locked --edges normal --format '{p}|{f}'`: Diesel must be 2.4.x
-with only the expected backend, SQLite must select `libsqlite3-sys` 0.39 or
-newer (and exactly 0.39.x with `bundled` for the bundled case), PostgreSQL must
-select `pq-sys`, and no forbidden async or other-backend package may appear. It
-then runs `cargo test --locked` and requires the fixture's recursive CTE test
-to pass. The baseline and bundled SQLite tests load `[1, 2, 3, 4, 5]` from an
-in-memory database; the PostgreSQL fixture compiles the public query builder
-and checks its rendered `WITH RECURSIVE` SQL because PostgreSQL execution is
-covered by the embedded PostgreSQL feature-isolation and integration suites.
+The five fixtures are `sqlite-baseline`, `sqlite-bundled`, `postgres-baseline`,
+`sqlite-async`, and `postgres-async`. Each declares an explicit resolver-2
+workspace, no existing lockfile, no patches or dependency overrides, and no
+root dev-dependencies. The package dependency uses an exact `=0.4.0` version.
+The synchronous fixtures select only their backend feature; the asynchronous
+fixtures select only their backend plus `async`, with `diesel` and
+`diesel-async` default features disabled. The bundled SQLite fixture also
+requires `libsqlite3-sys = "~0.39.0"` with the `bundled` feature. For each
+fixture the script runs `cargo generate-lockfile` online, then asserts the
+normal graph from `cargo tree --locked --edges normal --format '{p}|{f}'`:
+Diesel must be 2.4.x with only the expected backend; SQLite must select
+`libsqlite3-sys` 0.39 or newer (and exactly 0.39.x with `bundled` for the
+bundled case); PostgreSQL must select `pq-sys`; asynchronous cases must select
+one `diesel-async` 0.10.x with the chosen backend and Tokio; and synchronous
+cases must omit the async stack. No single-backend graph may contain the other
+backend's packages. It then runs `cargo test --locked` and requires the
+fixture's recursive CTE test to pass. The baseline, bundled and asynchronous
+SQLite tests load `[1, 2, 3, 4, 5]` from an in-memory database or its async
+wrapper; both PostgreSQL fixtures connect to `PACKAGED_CONSUMER_POSTGRES_URL`
+and load the same sequence synchronously or through `AsyncPgConnection`. A
+missing URL, connection failure or unexecuted named test fails the gate.
 
 On Linux the gate drains both child process streams concurrently, retaining at
 most 256 KiB per stream. An overflow or timeout fails the Cargo command and
@@ -528,17 +536,20 @@ formatter. These records belong to the qualification scripts only.
 Each invocation gives Cargo a private package output directory under
 `target/packaged-consumer/archive-*`. The digest and all extractions use the
 same archive, even when another invocation packages concurrently. The
-PostgreSQL SQL check uses the recursive clause as a stable rendering marker.
-The compiled load call and embedded PostgreSQL tests cover execution without
-depending on Diesel's debug formatting.
+PostgreSQL cases execute through the live service and assert the returned rows;
+neither relies on Diesel's debug formatting.
 
 Each run creates a fresh directory under `target/packaged-consumer/diagnostics`
 and prints its path. Earlier runs remain intact. The directory contains the
 candidate archive SHA-256, the normalized archive manifest, each consumer's
 rendered manifest, generated `Cargo.lock`, normal tree, and per-command logs.
-The `packaged-consumer` CI job runs the same Make target and uploads that
-directory with `actions/upload-artifact` using `if: always()`, so a failure
-retains the exact resolver or compiler diagnostic.
+The `packaged-consumer` CI job provisions a disposable, health-checked
+PostgreSQL service container, passes its database URL to
+`PACKAGED_CONSUMER_POSTGRES_URL`, runs the same Make target, and uploads the
+diagnostics directory with `actions/upload-artifact` using `if: always()`, so a
+failure retains the exact resolver or compiler diagnostic. The service is local
+to qualification, its URL is passed only to the test step, and the gate redacts
+the URL value from retained command logs and failure summaries.
 
 The fixture directories are listed in the root package's `exclude`, and the
 script inspects the `.crate` archive for both `tests/feature_isolation/` and

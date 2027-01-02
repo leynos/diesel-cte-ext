@@ -24,6 +24,13 @@
   [v0.4.0 migration guide](docs/v0-4-0-migration-guide.md), covering system
   versus bundled SQLite, static-archive configuration, how to verify the linked
   library and the scope of the bundled-copy advisory.
+- Extend the packaged-consumer gate and its `packaged-consumer` CI job to five
+  fresh resolver-2 consumers: system SQLite, bundled SQLite, synchronous
+  PostgreSQL, asynchronous SQLite and asynchronous PostgreSQL. Each case
+  validates its resolved Diesel 2.4 / `diesel-async` 0.10 dependency graph and
+  executes a minimal recursive CTE through the selected synchronous or
+  asynchronous connection path. The PostgreSQL fixtures require the disposable
+  test service named by `PACKAGED_CONSUMER_POSTGRES_URL`.
 
 ### Requirements
 

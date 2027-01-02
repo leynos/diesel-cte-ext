@@ -87,6 +87,11 @@ The observable outcome is that:
   an embedded cluster within the existing scripts without new external
   services, record the evidence and keep the PostgreSQL execution probe
   compiling and rendering unless a disposable PostgreSQL service is available.
+  Decision (2027-01-01): the supplied coding plan requires both packaged
+  PostgreSQL fixtures to execute against a provisioned, health-checked service
+  named by `PACKAGED_CONSUMER_POSTGRES_URL`; the CodeRabbit plan supersedes the
+  earlier compile-and-render fallback, so a missing or unreachable service
+  fails the gate.
 - PostgreSQL tests: if new embedded PostgreSQL tests fail for the same reason
   after three corrective attempts, stop and document the evidence.
 - Build admission: a gate queued behind compile admission is not hung; wait
@@ -105,9 +110,10 @@ The observable outcome is that:
   observes one event across two executions and confirms the repeated rows,
   rather than counting events per execution.
 - Risk: the packaged-consumer async PostgreSQL fixture needs a server.
-  Mitigation: use a pinned disposable PostgreSQL container or recorded
-  compilation/rendering probe plus the existing embedded feature-isolation
-  suite, whichever the existing CI interface supports without new services.
+  Mitigation: the CI job provisions a digests-pinned `postgres:17-alpine`
+  health-checked service container and passes `PACKAGED_CONSUMER_POSTGRES_URL`
+  only to the qualification step; locally, run a disposable server on a unique
+  port and set the same variable.
 - Risk: regenerating `tests/feature_isolation/Cargo.lock` after the version
   bump can drift unrelated transitive versions. Mitigation: regenerate with
   locked root dependencies and inspect the diff; update only the package
@@ -215,10 +221,54 @@ The observable outcome is that:
     override precedence and treats build-script output as authoritative; and
     second-person phrasing was removed from the troubleshooting and common
     error text.
-- [ ] Milestone M4: bump version metadata to `0.4.0`, regenerate lockfiles,
-  extend packaged-consumer fixtures to five consumers including
-  `default-features = false` plus `sqlite, async` and `postgres, async`, and
-  update scripts and workflow contract tests.
+- [x] (2027-01-01) Milestone M4 implemented:
+  - Added `tests/packaged_consumer/sqlite-async` and
+    `tests/packaged_consumer/postgres-async` resolver-2 templates with no
+    lockfile, `diesel` and `diesel-async` default features disabled, exact
+    `=0.4.0` extension requirement, and extension features `["sqlite","async"]`
+    or `["postgres","async"]`. Each executes a recursive CTE through
+    `SyncConnectionWrapper<SqliteConnection>` or `AsyncPgConnection`.
+  - Promoted `postgres-baseline` to execute the recursive CTE live through
+    `PgConnection` against `PACKAGED_CONSUMER_POSTGRES_URL`; a missing URL,
+    connection failure, failed test, skipped test, or missing named `ok` fails
+    the gate before/after Cargo execution.
+  - Split the gate into `packaged_consumer_graphs.py` (tree parsing and
+    verification) and `packaged_consumer_cargo.py` (`CargoRunner` plus bounded
+    log writing) so each file stays below 400 lines. The graph verifier now
+    requires one Diesel 2.4.x with only the backend, one `diesel-async` 0.10.x
+    with the matching backend plus `tokio` (and `tokio-postgres` for async
+    PostgreSQL), rejects the other backend's packages in every single-backend
+    graph, and rejects `diesel-async`/`tokio`/`tokio-postgres` in synchronous
+    graphs.
+  - CI `packaged-consumer` job provisions a digest-pinned health-checked
+    `postgres:17-alpine` service, exposes
+    `PACKAGED_CONSUMER_POSTGRES_URL` only to the test step, and the gate redacts
+    the URL value from retained command logs and failure summaries.
+  - `make test-packaged-consumer` with the disposable local PostgreSQL service
+    (podman container `packaged-consumer-pg-269` on `127.0.0.1:55499`) passed
+    all five cases against archive SHA-256
+    `653bb52f2fa632f1c111f7b9dda813aba231d92d2144ea89c902a6ff75aa6109`
+    (working tree at `8a094d3`, dirty; diagnostics
+    `target/packaged-consumer/diagnostics/run-1bfewktz`):
+    `sqlite-baseline`, `sqlite-bundled`, `postgres-baseline`, `sqlite-async`,
+    and `postgres-async` all reported
+    `tests::recursive_sequence_returns_rows ... ok` with selected versions
+    Diesel 2.4.1, `libsqlite3-sys` 0.40.0 (system) or 0.39.1 (bundled),
+    `diesel-async` 0.10.1, `pq-sys` 0.7.10, `tokio` 1.55.1 and
+    `tokio-postgres` 0.7.19.
+  - Workflow contract tests under the repository `make test-workflow-contracts`
+    runner reported 340 passed and one known host-only failure in
+    `build_footprint_test.py` under the host `build-limits-rustc` wrapper (the
+    wrapper rejects `CARGO_INCREMENTAL=1` in the contract fixture); the direct
+    local pytest run of all packaged-consumer contract tests passed. Updated
+    the documentation-contract negative control so corrupting every MSRV
+    statement in README is required when the guarantee is stated more than once.
+  - `make check-fmt` passed (including rustfmt of all five consumer fixtures
+    and `mdtablefix`). `make test-feature-isolation` passed (16 harness tests,
+    including the nested feature-absence fixtures). `cargo +1.88 check --lib
+    --locked --all-features` passed.
+- [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,
+  babysit to equilibrium and squash-merge.
 - [ ] Milestone M5: run full gates, CodeRabbit review, push, open draft PR,
   babysit to equilibrium and squash-merge.
 
@@ -234,16 +284,18 @@ The observable outcome is that:
   and none on the repeat, while checking rows on both executions.
 - `SqlLiteral` (`diesel::dsl::sql`) calls `unsafe_to_cache_prepared()` in
   `walk_ast`, so raw-SQL CTE tests remain intentionally uncacheable.
-- The packaged-consumer fixtures currently cover three synchronous cases.
-  Adding async cases requires new fixture templates and checking that the
-  single-backend async graph contains `diesel-async`, `tokio` and
-  `tokio-postgres` (PostgreSQL) or the SQLite sync wrapper stack, while not
-  containing the other backend.
+- The packaged-consumer fixtures previously covered three synchronous cases.
+  M4 adds `sqlite-async` and `postgres-async` templates and graph checks that
+  require `diesel-async` 0.10.x for the selected backend, `tokio`, and (for
+  PostgreSQL) `tokio-postgres`, while rejecting the other backend's packages
+  and any async stack in synchronous graphs.
 - PostgreSQL execution from a fresh packaged consumer is non-trivial because
-  the repository's PostgreSQL tests use embedded `pgtestkit`; a disposable
-  PostgreSQL container/service or a compile-and-render probe is the practical
-  boundary. This plan uses a compile-and-render probe for PostgreSQL unless a
-  disposable service is available.
+  the repository's PostgreSQL tests use embedded `pgtestkit`. M4 follows the
+  CodeRabbit plan's choice: both PostgreSQL fixtures read
+  `PACKAGED_CONSUMER_POSTGRES_URL` and execute a recursive CTE against a
+  provisioned health-checked service; the CI job provisions a digest-pinned
+  `postgres:17-alpine` service container and a missing or unreachable URL fails
+  the gate. The compile-and-render probe was removed from the baseline fixture.
 - `pgtestkit` defaults `max_connections` to 20. With the added PostgreSQL
   tests (now 25 parallel test cases plus admin connections used to clone and
   drop template databases), the existing PostgreSQL lane failed with
@@ -278,6 +330,13 @@ The observable outcome is that:
   `=0.4.0` only when the package version has no prerelease suffix. The version
   bump and template requirement updates remain in the same working tree as the
   M3 documentation so the executable contracts match final metadata.
+- 2027-01-01: Name the packaged PostgreSQL service variable
+  `PACKAGED_CONSUMER_POSTGRES_URL` rather than `POSTGRES_TEST_URL`. It is
+  scoped to the qualification gate, matches the existing `PACKAGED_CONSUMER_*`
+  Make variables, and does not reuse the downstream MXD abstraction that the
+  repository explicitly rejected in the pg-embed plan. The gate forwards only
+  that variable and redacts its value from retained `CargoRunner` logs and
+  failure summaries.
 
 ## Context and orientation
 
@@ -428,3 +487,14 @@ Steps:
 ## Outcomes & Retrospective
 
 Pending.
+
+## Revision note
+
+- 2027-01-01: M4 implementation added async packaged fixtures, live
+  PostgreSQL execution through `PACKAGED_CONSUMER_POSTGRES_URL`, graph and CI
+  contract tests, URL redaction, and documentation updates. The PostgreSQL
+  tolerance was resolved in favour of the supplied coding plan's provisioned
+  service. The M4 live gate passed all five consumers; the documentation
+  contract negative-control fix was added after the M4 implementation and
+  `make test-feature-isolation` plus the Rust 1.88 check remained to finish
+  before the M4 commit.

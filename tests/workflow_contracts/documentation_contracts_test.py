@@ -184,7 +184,12 @@ def test_corrupt_shipped_readme_fails(
     document = documented_tree / "README.md"
     original = document.read_text()
     assert old in original, "negative control must mutate an existing shipped example"
-    document.write_text(original.replace(old, new, 1))
+    # The MSRV guarantee may be stated more than once in a maintained guide;
+    # corrupting every statement is the negative control for that contract.
+    if old == "Rust 1.88":
+        document.write_text(original.replace(old, new))
+    else:
+        document.write_text(original.replace(old, new, 1))
     with pytest.raises(ValueError, match=reason):
         validate(documented_tree, lambda target: None)
 

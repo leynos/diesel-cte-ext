@@ -7,6 +7,7 @@ checks without fetching crates or compiling a second copy of the library.
 
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
 import sys
@@ -35,16 +36,43 @@ def checkout() -> Iterator[Path]:
         yield root
 
 
+POSTGRES_URL = "postgresql://packaged_consumer:packaged_consumer@127.0.0.1:5432/packaged_consumer"
+PASSING_CASES = (
+    "sqlite-baseline",
+    "sqlite-bundled",
+    "postgres-baseline",
+    "sqlite-async",
+    "postgres-async",
+)
+
+
 @pytest.mark.parametrize(
     "scenario,status,expected",
     [
-        ("success", 0, "postgres-baseline: PASS"),
+        ("success", 0, "postgres-async: PASS"),
         (
             "wrong-test",
             1,
-            "postgres-baseline: FAIL postgres-baseline: expected tests::builds_postgres_recursive_cte_sql",
+            "postgres-baseline: FAIL postgres-baseline: expected "
+            "tests::recursive_sequence_returns_rows",
         ),
         ("missing-archive", 1, "FAILED: cargo package did not create"),
+        (
+            "test-failure",
+            1,
+            "postgres-baseline: cargo test failed with status 1",
+        ),
+        (
+            "test-skipped",
+            1,
+            "postgres-baseline: expected tests::recursive_sequence_returns_rows to pass",
+        ),
+        (
+            "success",
+            1,
+            "postgres-baseline: PACKAGED_CONSUMER_POSTGRES_URL must name the "
+            "disposable PostgreSQL test database",
+        ),
     ],
 )
 def test_main_reports_qualification_outcome(
@@ -59,6 +87,10 @@ def test_main_reports_qualification_outcome(
         ]
     )
     reports = checkout / "reports"
+    environment = {**os.environ, "PACKAGED_CONSUMER_POSTGRES_URL": POSTGRES_URL}
+    missing_url = expected.startswith("postgres-baseline: PACKAGED_CONSUMER_POSTGRES_URL")
+    if missing_url:
+        environment.pop("PACKAGED_CONSUMER_POSTGRES_URL")
     result = main(
         [
             "--repo-root",
@@ -67,7 +99,8 @@ def test_main_reports_qualification_outcome(
             launcher,
             "--diagnostics-dir",
             str(reports),
-        ]
+        ],
+        environ=environment,
     )
     summaries = list(reports.glob("*/summary.txt"))
     assert len(summaries) == 1, f"expected one report for {scenario}, got {summaries}"
@@ -76,6 +109,11 @@ def test_main_reports_qualification_outcome(
         f"unexpected exit status {result} for {scenario}: {summary}"
     )
     assert expected in summary, f"missing {expected!r} in {summary}"
-    if scenario != "missing-archive":
-        for name in ("sqlite-baseline", "sqlite-bundled"):
-            assert f"{name}: PASS" in summary, f"missing SQLite result in {summary}"
+    if scenario == "success" and not missing_url:
+        for name in PASSING_CASES:
+            assert f"{name}: PASS" in summary, f"missing {name} result in {summary}"
+    if missing_url:
+        for name in PASSING_CASES:
+            assert f"{name}: FAIL" not in summary, (
+                f"a missing URL must fail before packaging or consumers: {summary}"
+            )

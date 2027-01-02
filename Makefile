@@ -74,9 +74,12 @@ FEATURE_ISOLATION_MANIFEST ?= $(CURDIR)/tests/feature_isolation/Cargo.toml
 MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PACKAGED_CONSUMER_SCRIPT ?= $(CURDIR)/scripts/test_packaged_consumer.py
 PACKAGED_CONSUMER_DIAGNOSTICS ?= $(CURDIR)/target/packaged-consumer/diagnostics
+PACKAGED_CONSUMER_POSTGRES_URL ?=
 PACKAGED_CONSUMER_SOURCES = tests/packaged_consumer/sqlite-baseline/src/lib.rs \
 	tests/packaged_consumer/sqlite-bundled/src/lib.rs \
-	tests/packaged_consumer/postgres-baseline/src/lib.rs
+	tests/packaged_consumer/postgres-baseline/src/lib.rs \
+	tests/packaged_consumer/sqlite-async/src/lib.rs \
+	tests/packaged_consumer/postgres-async/src/lib.rs
 PYTHON ?= python3
 
 # The development build standard (concordat rule `rust-build-defaults`):
@@ -128,6 +131,7 @@ test-feature-isolation: prepare-feature-isolation ## Prove backend and async fea
 	PG_EMBEDDED_WORKER="$(PG_WORKER_PATH)" PG_EMBED_ROOT="$(PG_EMBED_ROOT)" CARGO_TARGET_DIR="$(CURDIR)/target/feature-isolation/harness" RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --manifest-path "$(FEATURE_ISOLATION_MANIFEST)" -p feature-isolation-harness --lib --locked --offline -- --include-ignored
 
 test-packaged-consumer: ## Qualify fresh resolver-2 consumers against the packaged archive
+	PACKAGED_CONSUMER_POSTGRES_URL="$(PACKAGED_CONSUMER_POSTGRES_URL)" \
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(PYTHON) "$(PACKAGED_CONSUMER_SCRIPT)" --repo-root "$(CURDIR)" --diagnostics-dir "$(PACKAGED_CONSUMER_DIAGNOSTICS)" --cargo "$(CARGO)"
 
 prepare-pg-worker: fetch-locked ## Install the pg_worker matching the locked pgtestkit release
