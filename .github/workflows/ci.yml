@@ -196,7 +196,7 @@ jobs:
       - name: Spelling
         run: make spelling
       - name: Install the Whitaker Dylint suite
-        uses: leynos/shared-actions/.github/actions/install-whitaker@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
       - name: Install the YAML lint tools
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
       - name: Lint
