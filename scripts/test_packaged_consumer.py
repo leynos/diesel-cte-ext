@@ -240,11 +240,7 @@ def prepare_qualification_run(
 
 
 def _consumer_environment(repo_root: Path, environ: Mapping[str, str]) -> dict[str, str]:
-    """Carry the selected toolchain into the external workspaces.
-
-    PostgreSQL connection settings are forwarded explicitly so a local or CI
-    service can be reached without inheriting unrelated ambient variables.
-    """
+    """Copy the supplied environment mapping and select the repository toolchain."""
     env = dict(environ)
     env["CARGO_TERM_COLOR"] = "never"
     # The consumers run outside the repository, where rustup does not see

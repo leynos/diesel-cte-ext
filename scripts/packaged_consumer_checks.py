@@ -150,16 +150,38 @@ def redact(text: str, secret: str) -> str:
 def _credential_components(secret: str) -> tuple[str, ...]:
     """Return the URL and its password forms, longest first."""
     # libpq may echo the raw credential text from a rejected URL, and may
-    # decode percent escapes before quoting it. Debug output also escapes
-    # backslashes and quotes. Matching the longest form first keeps
-    # overlapping userinfo and query passwords from leaking.
+    # decode percent escapes before quoting it. Rust's Debug formatting also
+    # escapes backslashes, quotes and control characters. Matching the
+    # longest form first keeps overlapping userinfo and query passwords from
+    # leaking.
     forms = [
         secret,
         *_userinfo_password_forms(secret),
         *_query_password_forms(secret),
     ]
-    escaped = [form.replace("\\", "\\\\").replace('"', '\\"') for form in forms]
+    escaped = [_debug_escaped(form) for form in forms]
     return tuple(sorted(set(forms + escaped) - {""}, key=len, reverse=True))
+
+
+def _debug_escaped(form: str) -> str:
+    """Return the Rust ``Debug``-escaped spelling of a credential form."""
+    replacements = {
+        "\\": "\\\\",
+        '"': '\\"',
+        "\n": "\\n",
+        "\r": "\\r",
+        "\t": "\\t",
+        "\0": "\\0",
+    }
+    chars = []
+    for char in form:
+        if char in replacements:
+            chars.append(replacements[char])
+        elif ord(char) < 0x20 or ord(char) == 0x7F:
+            chars.append(f"\\u{{{ord(char):x}}}")
+        else:
+            chars.append(char)
+    return "".join(chars)
 
 
 def _uri_remainder(secret: str) -> str | None:

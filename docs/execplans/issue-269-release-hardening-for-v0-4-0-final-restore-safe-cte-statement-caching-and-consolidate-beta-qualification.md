@@ -316,8 +316,9 @@ The observable outcome is that:
   `RUSTSEC-2026-0502`. The PostgreSQL lane re-ran 25 tests including both async
   cache tests. A third local CodeRabbit review on `1695d74` reported one minor
   finding: the `TemporaryDatabase` guard in the PostgreSQL statement-cache
-  tests was dropped before the connection because tuples drop in reverse order.
-  The seeded fixture now returns
+  tests was dropped before the connection because bindings in a tuple pattern
+  drop in reverse declaration order (tuple fields themselves drop in
+  declaration order). The seeded fixture now returns
   `(TemporaryDatabase, PgConnection, CacheRecorder)` and each test binds
   `let (_temp_db, mut conn, recorder) = …`, so the temporary database is
   removed only after its connection closes. The PostgreSQL lane re-ran 25 tests
