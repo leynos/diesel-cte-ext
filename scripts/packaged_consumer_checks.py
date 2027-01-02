@@ -9,8 +9,9 @@ verifier.
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Mapping
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 MAX_LOG_BYTES = 256 * 1024
 PACKAGED_CONSUMER_POSTGRES_URL_VARIABLE = "PACKAGED_CONSUMER_POSTGRES_URL"
@@ -140,17 +141,57 @@ def redact(text: str, secret: str) -> str:
     """
     if not secret:
         return text
-    redacted = text.replace(secret, "[redacted]")
-    for component in _credential_components(secret):
-        redacted = redacted.replace(component, "[redacted]")
-    return redacted
+    pattern = "|".join(
+        re.escape(component) for component in _credential_components(secret)
+    )
+    return re.sub(pattern, "[redacted]", text)
 
 
-def _query_password_pairs(secret: str) -> tuple[str, ...]:
-    """Return raw and decoded values for ``password`` query parameters."""
+def _credential_components(secret: str) -> tuple[str, ...]:
+    """Return the URL and its password forms, longest first."""
+    # libpq may echo the raw credential text from a rejected URL, and may
+    # decode percent escapes before quoting it. Matching the longest form
+    # first keeps overlapping userinfo and query passwords from leaking.
+    forms = [
+        secret,
+        *_userinfo_password_forms(secret),
+        *_query_password_forms(secret),
+    ]
+    return tuple(sorted(set(forms) - {""}, key=len, reverse=True))
+
+
+def _uri_remainder(secret: str) -> str | None:
+    """Return the text after a URI scheme separator, if present."""
+    _, separator, remainder = secret.partition("://")
+    return remainder if separator else None
+
+
+def _userinfo_password_forms(secret: str) -> tuple[str, ...]:
+    """Return password forms from the authority userinfo."""
+    remainder = _uri_remainder(secret)
+    if remainder is None:
+        return ()
+    # libpq reads the authority through `@` without URL fragment rules, so a
+    # raw `#` stays inside a password that urlsplit would discard as a fragment.
+    authority = remainder.split("/", 1)[0].split("?", 1)[0]
+    userinfo, separator, _ = authority.rpartition("@")
+    if not (separator and userinfo):
+        return ()
+    _, colon, password = userinfo.partition(":")
+    return _password_forms(password) if colon else ()
+
+
+def _query_password_forms(secret: str) -> tuple[str, ...]:
+    """Return password forms from the query text after ``?``."""
+    remainder = _uri_remainder(secret)
+    if remainder is None:
+        return ()
+    _, separator, query = remainder.partition("?")
+    if not (separator and query):
+        return ()
     return tuple(
         form
-        for fragment in urlsplit(secret).query.split("&")
+        for fragment in query.split("&")
         for form in _password_query_forms(fragment)
     )
 
@@ -160,9 +201,7 @@ def _password_query_forms(fragment: str) -> tuple[str, ...]:
     key, separator, raw = fragment.partition("=")
     if not _is_password_value(key, separator, raw):
         return ()
-    decoded = unquote(raw)
-    # libpq may echo either the URL spelling or its decoded form.
-    return (raw, decoded) if decoded != raw else (raw,)
+    return _password_forms(raw)
 
 
 def _is_password_value(key: str, separator: str, raw: str) -> bool:
@@ -173,21 +212,8 @@ def _is_password_value(key: str, separator: str, raw: str) -> bool:
     return unquote(key).lower() == "password"
 
 
-def _credential_components(secret: str) -> tuple[str, ...]:
-    """Return password forms embedded in a connection URL."""
-    # libpq may echo the raw credential text from a rejected URL, and may
-    # decode percent escapes before quoting it. Redacting both forms keeps
-    # either error from retaining the password.
-    try:
-        password = urlsplit(secret).password
-    except ValueError:
-        return ()
-    userinfo = _password_forms(password)
-    return tuple(dict.fromkeys((*userinfo, *_query_password_pairs(secret))))
-
-
-def _password_forms(password: str | None) -> tuple[str, ...]:
-    """Return the raw and decoded forms of a userinfo password."""
+def _password_forms(password: str) -> tuple[str, ...]:
+    """Return the raw and decoded forms of a password."""
     if not password:
         return ()
     decoded = unquote(password)

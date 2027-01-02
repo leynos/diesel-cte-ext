@@ -185,6 +185,18 @@ def test_redact_removes_secret_values_and_ignores_empty() -> None:
             "postgresql://tester@127.0.0.1/test?pass%77ord=pa%20word",
             ("pa%20word", "pa word"),
         ),
+        (
+            "postgresql://u:pa#ss%zz@localhost/db",
+            ("pa#ss%zz",),
+        ),
+        (
+            "postgresql://u@localhost/db?password=pa#ss%zz",
+            ("pa#ss%zz",),
+        ),
+        (
+            "postgresql://u:pa@localhost/db?password=pa%zzword",
+            ("pa%zzword",),
+        ),
     ],
 )
 def test_redact_removes_query_password_forms(
@@ -195,14 +207,26 @@ def test_redact_removes_query_password_forms(
     Parameters
     ----------
     url : str
-        Connection URL carrying a plain or percent-encoded password parameter.
+        Connection URL carrying a plain or percent-encoded password.
     echoes : tuple[str, ...]
         Password spellings that a driver error can quote.
     """
     for echoed in echoes:
         assert redact(f'invalid token: "{echoed}"', url) == (
             'invalid token: "[redacted]"'
-        ), f"query password form {echoed!r} must be redacted"
+        ), f"password form {echoed!r} must be redacted"
+
+
+def test_redact_replaces_overlapping_password_forms_once() -> None:
+    """A shorter userinfo password must not mask a longer query password."""
+    url = "postgresql://u:pa@localhost/db?password=pa%zzword"
+    text = 'invalid percent-encoded token: "pa%zzword"'
+    assert redact(text, url) == 'invalid percent-encoded token: "[redacted]"', (
+        "overlapping password forms must be matched longest-first"
+    )
+    assert "%zzword" not in redact(text, url), (
+        "no remainder of the query password may survive redaction"
+    )
 
 
 @pytest.mark.parametrize(
@@ -213,6 +237,11 @@ def test_redact_removes_query_password_forms(
         (
             "postgresql://tester@127.0.0.1/test?password=pa%20word",
             ("pa%20word", "pa word"),
+        ),
+        ("postgresql://u:pa#ss%zz@localhost/db", ("pa#ss%zz",)),
+        (
+            "postgresql://u:pa@localhost/db?password=pa%zzword",
+            ("pa%zzword",),
         ),
     ],
 )
